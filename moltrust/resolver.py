@@ -23,7 +23,7 @@ from moltrust.models import DIDDocument, ResolutionError
 
 DEFAULT_API_URL = "https://api.moltrust.ch"
 DEFAULT_TIMEOUT = 5.0
-USER_AGENT = "moltrust-python/0.2.0"
+USER_AGENT = "moltrust-python/0.2.1"
 
 # Methods this resolver natively handles
 SUPPORTED_METHODS = ("moltrust", "web")
