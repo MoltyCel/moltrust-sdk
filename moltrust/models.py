@@ -29,6 +29,32 @@ class Reputation:
         return f"Reputation(did='{self.did}', score={self.score}, ratings={self.total_ratings})"
 
 
+PRIMARY_PROOF_TYPE = "Ed25519Signature2020"
+
+
+def _proof_entries(proof: Any) -> List[Dict[str, Any]]:
+    """Normalise a credential's ``proof`` to a list of proof objects.
+
+    An Ed25519-only credential carries a single proof object; a hybrid
+    credential (Ed25519 + ML-DSA-65, issued only on request) carries a list.
+    A dict becomes a one-element list, a list keeps its dict entries only,
+    anything else (missing, null, malformed) becomes an empty list.
+    """
+    if isinstance(proof, dict):
+        return [proof]
+    if isinstance(proof, list):
+        return [p for p in proof if isinstance(p, dict)]
+    return []
+
+
+def _primary_proof(proofs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The proof whose type is exactly Ed25519Signature2020, else the first."""
+    for p in proofs:
+        if p.get("type") == PRIMARY_PROOF_TYPE:
+            return p
+    return proofs[0] if proofs else None
+
+
 @dataclass
 class Credential:
     context: List[str]
@@ -37,16 +63,38 @@ class Credential:
     issuance_date: str
     expiration_date: str
     subject: Dict[str, Any]
-    proof: Dict[str, str]
+    # Accepts the proof as issued: a dict (Ed25519-only) or a list (hybrid).
+    # After construction it holds the primary proof as a dict ({} if there is
+    # none), so existing code that reads ``proof`` as a dict keeps working.
+    # Every proof is in ``proofs``.
+    proof: Any
     _raw: Dict[str, Any] = field(default_factory=dict, repr=False)
+    proofs: List[Dict[str, Any]] = field(init=False, repr=False)
+
+    def __post_init__(self):
+        self.proofs = _proof_entries(self.proof)
+        self.proof = _primary_proof(self.proofs) or {}
 
     @property
     def subject_did(self) -> str:
         return self.subject.get("id", "")
 
     @property
+    def proof_types(self) -> List[str]:
+        """The type of every proof, in issued order."""
+        return [str(p.get("type", "")) for p in self.proofs]
+
+    @property
     def is_signed(self) -> bool:
-        return bool(self.proof.get("proofValue"))
+        """True if there is at least one proof and every proof carries a
+        non-empty proofValue. This checks presence only; it does not verify
+        the signatures (use ``verify_credential`` for that)."""
+        if not self.proofs:
+            return False
+        return all(
+            isinstance(p.get("proofValue"), str) and bool(p.get("proofValue"))
+            for p in self.proofs
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return self._raw
@@ -63,7 +111,7 @@ class Credential:
             issuance_date=data.get("issuanceDate", ""),
             expiration_date=data.get("expirationDate", ""),
             subject=data.get("credentialSubject", {}),
-            proof=data.get("proof", {}),
+            proof=data.get("proof"),
             _raw=data,
         )
 
