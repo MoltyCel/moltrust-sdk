@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — 2026-12-06
+
+### Fixed
+- `Credential.is_signed` raised `AttributeError` on a hybrid credential
+  (Ed25519 + ML-DSA-65, issued only on request), whose `proof` is a list of
+  two proof objects. `Credential` now accepts `proof` as a single object or
+  as a list.
+
+### Added
+- `Credential.proofs`: every proof object, in issued order.
+- `Credential.proof_types`: the type of every proof, e.g.
+  `["Ed25519Signature2020", "DilithiumSignature2026"]` for a hybrid credential.
+
+### Changed
+- `Credential.proof` holds the primary proof as a dict: the entry whose type
+  is exactly `Ed25519Signature2020`, otherwise the first entry, or `{}` if
+  there is none. For an Ed25519-only credential this is the proof as issued,
+  so existing code behaves as before. `to_dict()` still returns the
+  credential as received, with all proofs.
+- `Credential.is_signed` is `True` only if there is at least one proof and
+  every proof carries a non-empty string `proofValue`. A missing or malformed
+  proof gives `False` and no longer raises. It checks presence only; use
+  `verify_credential` to verify the signatures.
+- CI runs `tests/test_models.py` with the unit tests.
+
 ## [0.2.0] — 2026-04-25
 
 ### Added

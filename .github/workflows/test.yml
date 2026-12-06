@@ -28,7 +28,7 @@ jobs:
           pip install -e ".[test]"
 
       - name: Run unit tests (skip live)
-        run: pytest tests/test_resolver.py -v -m "not live"
+        run: pytest tests/test_resolver.py tests/test_models.py -v -m "not live"
 
       - name: Run live tests against api.moltrust.ch
         run: pytest tests/test_resolver.py -v
