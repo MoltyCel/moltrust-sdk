@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Version headings without a package name refer to the Python package `moltrust`
+(PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
+
+## [0.2.2] — 2026-12-17
+
+### Fixed
+- `MolTrustResolver.resolve()` and `AsyncMolTrustResolver.resolve()` accepted a
+  DID document whose `id` differed from the requested DID. They now raise
+  `ResolutionError("didNotResolved")` unless `id` equals the requested DID.
+- Both resolvers put the DID into the request path unencoded, so `/`, `?` and
+  `#` in a DID changed the path, added a query or were cut off. The DID is now
+  percent-encoded as one path segment, as `MolTrust` and `AsyncMolTrust` already
+  do. For an ordinary DID the decoded path is unchanged.
+
+## @moltrust/sdk [1.1.1] — 2026-12-17
+
+### Fixed
+- `AgentTrust.verify()` returned `verified: true` for a revoked DID unless
+  `minScore` excluded it. A DID is now refused as revoked if the trust-score
+  response has a `revoked` field, grade `REVOKED`, or the `revoked` flag,
+  before `minScore` and `blockFlags` are checked.
+- The Express (`verify`) and Hono (`honoVerify`) middleware passed revoked DIDs
+  and withheld scores through to the next handler. They now answer 403 with
+  `agent_revoked` or `agent_trust_score_withheld`, before `minScore` and
+  `blockFlags` are checked.
+
+### Added
+- `revoked` on `TrustScoreResponse` and on `VerificationResult` (set when a
+  DID is refused as revoked); `RevocationInfo` and `TrustScoreResponse` are
+  exported as types.
+
 ## [0.2.1] — 2026-12-06
 
 ### Fixed

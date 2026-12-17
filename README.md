@@ -73,7 +73,7 @@ harness = SomeHarness(resolver=MolTrustResolver())
 | `methodNotSupported`| DID method not handled by this resolver |
 | `notFound`          | DID syntactically valid, no document found |
 | `invalidDid`        | Malformed DID input |
-| `didNotResolved`    | Network error, malformed response, etc. |
+| `didNotResolved`    | Network error, malformed response, document `id` differs from the requested DID, etc. |
 
 ### Other Python APIs
 
@@ -113,9 +113,15 @@ if (!result.verified) throw new Error(result.reason);
   grade: string;         // "A" | "B" | "C" | "D" | "F"
   flags: string[];       // anomaly flags (empty = clean)
   reason?: string;       // why verified=false
+  revoked?: { at?: string; reason?: string }; // set when refused as revoked
   checkedAt: string;     // ISO timestamp
 }
 ```
+
+A revoked DID (a `revoked` field, grade `REVOKED`, or a `revoked` flag) and a
+withheld score are always refused, independent of `minScore` and `blockFlags`.
+The Express and Hono middleware answer them with 403 (`agent_revoked`,
+`agent_trust_score_withheld`).
 
 ### Express Middleware
 
