@@ -14,7 +14,8 @@ aeoess/a2a-compliance-harness::
 """
 
 import re
-from typing import Optional
+from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -23,7 +24,7 @@ from moltrust.models import DIDDocument, ResolutionError
 
 DEFAULT_API_URL = "https://api.moltrust.ch"
 DEFAULT_TIMEOUT = 5.0
-USER_AGENT = "moltrust-python/0.2.1"
+USER_AGENT = "moltrust-python/0.2.2"
 
 # Methods this resolver natively handles
 SUPPORTED_METHODS = ("moltrust", "web")
@@ -50,6 +51,32 @@ def _validate_did_syntax(did: str) -> str:
     if not rest:
         raise ResolutionError("invalidDid", did, detail="missing method-specific identifier")
     return method
+
+
+def _resolve_path(did: str) -> str:
+    """Request path for `did`. The DID is percent-encoded as one path segment,
+    so '/', '?' and '#' in it cannot change the path, add a query or be cut off."""
+    return f"/identity/resolve/{quote(did, safe='')}"
+
+
+def _check_document(did: str, data: Any) -> Dict[str, Any]:
+    """Return `data` if it is a DID document for exactly `did`.
+
+    Raises ResolutionError(didNotResolved) otherwise.
+    """
+    if not isinstance(data, dict) or not data.get("id"):
+        raise ResolutionError(
+            "didNotResolved",
+            did,
+            detail="response missing 'id' field",
+        )
+    if data["id"] != did:
+        raise ResolutionError(
+            "didNotResolved",
+            did,
+            detail="document id does not match the requested DID",
+        )
+    return data
 
 
 class MolTrustResolver:
@@ -100,7 +127,7 @@ class MolTrustResolver:
         # Both did:moltrust:* and did:web:* go through MolTrust API path-style.
         # /identity/resolve handles did:moltrust natively and proxies did:web
         # via Phase-2 backend support.
-        url = f"{self.api_url}/identity/resolve/{did}"
+        url = self.api_url + _resolve_path(did)
         try:
             resp = self._client.get(url)
         except httpx.RequestError as exc:
@@ -135,13 +162,7 @@ class MolTrustResolver:
                 did,
                 detail=f"invalid JSON: {exc}",
             ) from exc
-        if not isinstance(data, dict) or not data.get("id"):
-            raise ResolutionError(
-                "didNotResolved",
-                did,
-                detail="response missing 'id' field",
-            )
-        return DIDDocument.from_dict(data)
+        return DIDDocument.from_dict(_check_document(did, data))
 
     def close(self) -> None:
         if self._owns_client and self._client is not None:
@@ -186,7 +207,7 @@ class AsyncMolTrustResolver:
                 did,
                 detail=f"resolver supports {self.SUPPORTED_METHODS}, got did:{method}:",
             )
-        url = f"{self.api_url}/identity/resolve/{did}"
+        url = self.api_url + _resolve_path(did)
         try:
             resp = await self._client.get(url)
         except httpx.RequestError as exc:
@@ -220,13 +241,7 @@ class AsyncMolTrustResolver:
                 did,
                 detail=f"invalid JSON: {exc}",
             ) from exc
-        if not isinstance(data, dict) or not data.get("id"):
-            raise ResolutionError(
-                "didNotResolved",
-                did,
-                detail="response missing 'id' field",
-            )
-        return DIDDocument.from_dict(data)
+        return DIDDocument.from_dict(_check_document(did, data))
 
     async def aclose(self) -> None:
         if self._owns_client and self._client is not None:
