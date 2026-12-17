@@ -1,4 +1,7 @@
 import type { AAE, EvaluationResult } from '@moltrust/aae';
+import type { RevocationInfo } from './client';
+
+export type { RevocationInfo };
 
 export interface AgentVerification {
   did: string;
@@ -19,6 +22,8 @@ export interface VerificationResult {
   grade: string;
   flags: string[];
   reason?: string;
+  /** Present when verification was refused because the DID is revoked. */
+  revoked?: RevocationInfo;
   checkedAt: string;
 }
 

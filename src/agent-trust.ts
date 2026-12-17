@@ -1,4 +1,4 @@
-import { fetchTrustScore } from './client';
+import { isRevoked, revocationInfo } from './client';
 import { verify as expressMiddleware } from './middleware';
 import { honoVerify } from './hono';
 import type {
@@ -66,6 +66,20 @@ export class AgentTrust {
       const score: number = data.trust_score ?? 0;
       const grade: string = data.grade ?? 'F';
       const flags: string[] = data.flags ?? [];
+
+      // Revoked DID: refused regardless of minScore and blockFlags
+      if (isRevoked(data)) {
+        return {
+          verified: false,
+          did,
+          trustScore: 0,
+          grade: 'REVOKED',
+          flags,
+          reason: 'Agent DID has been revoked',
+          revoked: revocationInfo(data),
+          checkedAt: new Date().toISOString(),
+        };
+      }
 
       // Withheld score (< 3 endorsers)
       if (data.withheld) {
