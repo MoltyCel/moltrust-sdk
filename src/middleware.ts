@@ -34,7 +34,7 @@ export function verify(options: VerifyOptions = {}) {
 
       const flags = scoreData.flags ?? [];
 
-      // 3. Refuse revoked DIDs and withheld scores, whatever minScore and blockFlags say
+      // 3. Refuse revoked DIDs, whatever minScore and blockFlags say
       if (isRevoked(scoreData)) {
         res.status(403).json({
           error: 'agent_revoked',
@@ -44,10 +44,12 @@ export function verify(options: VerifyOptions = {}) {
         return;
       }
 
-      if (scoreData.withheld) {
+      // Withheld score (< 3 endorsers): refused only when a minimum score is required
+      if (scoreData.withheld && minScore > 0) {
         res.status(403).json({
           error: 'agent_trust_score_withheld',
           did,
+          required: minScore,
         });
         return;
       }
@@ -121,6 +123,7 @@ export function verify(options: VerifyOptions = {}) {
         aaeEvaluation,
         credentialId: credentialId ?? undefined,
         verified: true,
+        ...(scoreData.withheld ? { withheld: true } : {}),
       };
 
       req.agentVerification = verification;

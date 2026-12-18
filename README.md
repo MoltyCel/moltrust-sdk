@@ -114,14 +114,17 @@ if (!result.verified) throw new Error(result.reason);
   flags: string[];       // anomaly flags (empty = clean)
   reason?: string;       // why verified=false
   revoked?: { at?: string; reason?: string }; // set when refused as revoked
+  withheld?: boolean;    // true when the score is withheld (< 3 endorsers)
   checkedAt: string;     // ISO timestamp
 }
 ```
 
-A revoked DID (a `revoked` field, grade `REVOKED`, or a `revoked` flag) and a
-withheld score are always refused, independent of `minScore` and `blockFlags`.
-The Express and Hono middleware answer them with 403 (`agent_revoked`,
-`agent_trust_score_withheld`).
+A revoked DID (a `revoked` field, grade `REVOKED`, or a `revoked` flag) is
+always refused, independent of `minScore` and `blockFlags`. A withheld score
+(fewer than 3 endorsers) is refused only when `minScore` is above 0; with the
+default `minScore: 0` it is let through with `withheld: true` and
+`trustScore: 0`. The Express and Hono middleware answer refusals with 403
+(`agent_revoked`, `agent_trust_score_withheld`).
 
 ### Express Middleware
 

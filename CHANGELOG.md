@@ -27,14 +27,24 @@ Version headings without a package name refer to the Python package `moltrust`
   response has a `revoked` field, grade `REVOKED`, or the `revoked` flag,
   before `minScore` and `blockFlags` are checked.
 - The Express (`verify`) and Hono (`honoVerify`) middleware passed revoked DIDs
-  and withheld scores through to the next handler. They now answer 403 with
-  `agent_revoked` or `agent_trust_score_withheld`, before `minScore` and
-  `blockFlags` are checked.
+  through to the next handler. They now answer 403 with `agent_revoked`,
+  before `minScore` and `blockFlags` are checked.
+- The middleware passed withheld scores (fewer than 3 endorsers) through even
+  when `minScore` was set. With `minScore` above 0 they now answer 403 with
+  `agent_trust_score_withheld`.
+
+### Changed
+- Withheld scores are handled the same way in `AgentTrust.verify()` and both
+  middleware: refused only when `minScore` is above 0. With the default
+  `minScore: 0`, `verify()` now returns `verified: true` with `withheld: true`
+  and `trustScore: 0` (1.1.0 refused it), and the middleware lets the request
+  through with `withheld: true` on the attached verification.
 
 ### Added
 - `revoked` on `TrustScoreResponse` and on `VerificationResult` (set when a
   DID is refused as revoked); `RevocationInfo` and `TrustScoreResponse` are
   exported as types.
+- `withheld` on `VerificationResult` and `AgentVerification`.
 
 ## [0.2.1] — 2026-12-06
 

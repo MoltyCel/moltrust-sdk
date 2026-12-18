@@ -12,6 +12,8 @@ export interface AgentVerification {
   aaeEvaluation?: EvaluationResult;
   credentialId?: string;
   verified: boolean;
+  /** True when the trust score is withheld (fewer than 3 endorsers); only let through with minScore 0. */
+  withheld?: boolean;
 }
 
 /** Result from standalone AgentTrust.verify(did) */
@@ -24,6 +26,8 @@ export interface VerificationResult {
   reason?: string;
   /** Present when verification was refused because the DID is revoked. */
   revoked?: RevocationInfo;
+  /** True when the trust score is withheld (fewer than 3 endorsers). */
+  withheld?: boolean;
   checkedAt: string;
 }
 

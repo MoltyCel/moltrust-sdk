@@ -25,13 +25,14 @@ export function honoVerify(options: VerifyOptions = {}) {
       const scoreData = await fetchTrustScore(did, apiBase);
       const flags = scoreData.flags ?? [];
 
-      // Refuse revoked DIDs and withheld scores, whatever minScore and blockFlags say
+      // Refuse revoked DIDs, whatever minScore and blockFlags say
       if (isRevoked(scoreData)) {
         return c.json({ error: 'agent_revoked', did, revoked: revocationInfo(scoreData) }, 403);
       }
 
-      if (scoreData.withheld) {
-        return c.json({ error: 'agent_trust_score_withheld', did }, 403);
+      // Withheld score (< 3 endorsers): refused only when a minimum score is required
+      if (scoreData.withheld && minScore > 0) {
+        return c.json({ error: 'agent_trust_score_withheld', did, required: minScore }, 403);
       }
 
       if (minScore > 0 && scoreData.trust_score < minScore) {
@@ -75,6 +76,7 @@ export function honoVerify(options: VerifyOptions = {}) {
         aae,
         credentialId,
         verified: true,
+        ...(scoreData.withheld ? { withheld: true } : {}),
       });
 
       return next();

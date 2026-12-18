@@ -1,5 +1,6 @@
-// Revoked and withheld trust-score responses must be refused by AgentTrust.verify()
-// and by both middlewares. Runs against a local HTTP stub, no external network.
+// Revoked DIDs must always be refused by AgentTrust.verify() and by both
+// middlewares; withheld scores only when minScore > 0.
+// Runs against a local HTTP stub, no external network.
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { AgentTrust } from './agent-trust';
@@ -92,9 +93,23 @@ describe('AgentTrust.verify() refuses revoked DIDs', () => {
     expect(result.revoked).toEqual({ at: '2026-12-01T00:00:00Z', reason: 'key_compromise' });
   });
 
-  test('withheld score is refused', async () => {
-    const result = await AgentTrust.verify(WITHHELD, { apiBase });
+  test('revoked DID with minScore 0 is refused', async () => {
+    const result = await AgentTrust.verify(REVOKED_FIELD, { apiBase, minScore: 0 });
     expect(result.verified).toBe(false);
+  });
+
+  test('withheld score with minScore 0 is let through, marked withheld', async () => {
+    const result = await AgentTrust.verify(WITHHELD, { apiBase, minScore: 0 });
+    expect(result.verified).toBe(true);
+    expect(result.withheld).toBe(true);
+    expect(result.trustScore).toBe(0);
+  });
+
+  test('withheld score with minScore 70 is refused', async () => {
+    const result = await AgentTrust.verify(WITHHELD, { apiBase, minScore: 70 });
+    expect(result.verified).toBe(false);
+    expect(result.withheld).toBe(true);
+    expect(result.reason).toContain('withheld');
   });
 
   test('regular DID with sufficient score still verifies', async () => {
@@ -105,7 +120,7 @@ describe('AgentTrust.verify() refuses revoked DIDs', () => {
   });
 });
 
-describe('Express middleware refuses revoked and withheld DIDs', () => {
+describe('Express middleware refuses revoked DIDs, withheld scores only with minScore > 0', () => {
   test.each(REVOKED_CASES)('%s', async (_label, did) => {
     const out = await runExpress(expressVerify({ apiBase }), did);
     expect(out.next).toBe(false);
@@ -113,8 +128,21 @@ describe('Express middleware refuses revoked and withheld DIDs', () => {
     expect(out.body.error).toBe('agent_revoked');
   });
 
-  test('withheld score', async () => {
-    const out = await runExpress(expressVerify({ apiBase }), WITHHELD);
+  test('revoked DID with minScore 0 -> 403', async () => {
+    const out = await runExpress(expressVerify({ apiBase, minScore: 0 }), REVOKED_FIELD);
+    expect(out.next).toBe(false);
+    expect(out.status).toBe(403);
+    expect(out.body.error).toBe('agent_revoked');
+  });
+
+  test('withheld score with minScore 0 -> let through, marked withheld', async () => {
+    const out = await runExpress(expressVerify({ apiBase, minScore: 0 }), WITHHELD);
+    expect(out.next).toBe(true);
+    expect(out.verification).toMatchObject({ did: WITHHELD, verified: true, withheld: true });
+  });
+
+  test('withheld score with minScore 70 -> 403', async () => {
+    const out = await runExpress(expressVerify({ apiBase, minScore: 70 }), WITHHELD);
     expect(out.next).toBe(false);
     expect(out.status).toBe(403);
     expect(out.body.error).toBe('agent_trust_score_withheld');
@@ -127,7 +155,7 @@ describe('Express middleware refuses revoked and withheld DIDs', () => {
   });
 });
 
-describe('Hono middleware refuses revoked and withheld DIDs', () => {
+describe('Hono middleware refuses revoked DIDs, withheld scores only with minScore > 0', () => {
   test.each(REVOKED_CASES)('%s', async (_label, did) => {
     const out = await runHono(honoVerify({ apiBase }), did);
     expect(out.next).toBe(false);
@@ -135,8 +163,21 @@ describe('Hono middleware refuses revoked and withheld DIDs', () => {
     expect(out.body.error).toBe('agent_revoked');
   });
 
-  test('withheld score', async () => {
-    const out = await runHono(honoVerify({ apiBase }), WITHHELD);
+  test('revoked DID with minScore 0 -> 403', async () => {
+    const out = await runHono(honoVerify({ apiBase, minScore: 0 }), REVOKED_FIELD);
+    expect(out.next).toBe(false);
+    expect(out.status).toBe(403);
+    expect(out.body.error).toBe('agent_revoked');
+  });
+
+  test('withheld score with minScore 0 -> let through, marked withheld', async () => {
+    const out = await runHono(honoVerify({ apiBase, minScore: 0 }), WITHHELD);
+    expect(out.next).toBe(true);
+    expect(out.verification).toMatchObject({ did: WITHHELD, verified: true, withheld: true });
+  });
+
+  test('withheld score with minScore 70 -> 403', async () => {
+    const out = await runHono(honoVerify({ apiBase, minScore: 70 }), WITHHELD);
     expect(out.next).toBe(false);
     expect(out.status).toBe(403);
     expect(out.body.error).toBe('agent_trust_score_withheld');

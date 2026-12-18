@@ -81,15 +81,17 @@ export class AgentTrust {
         };
       }
 
-      // Withheld score (< 3 endorsers)
-      if (data.withheld) {
+      // Withheld score (< 3 endorsers): refused only when a minimum score is required
+      const withheld = Boolean(data.withheld);
+      if (withheld && minScore > 0) {
         return {
           verified: false,
           did,
           trustScore: 0,
           grade: 'N/A',
-          flags: [],
-          reason: 'Trust score withheld — insufficient endorsements',
+          flags,
+          reason: `Trust score withheld — insufficient endorsements, minimum ${minScore} required`,
+          withheld: true,
           checkedAt: new Date().toISOString(),
         };
       }
@@ -126,9 +128,10 @@ export class AgentTrust {
       return {
         verified: true,
         did,
-        trustScore: score,
-        grade,
+        trustScore: withheld ? 0 : score,
+        grade: withheld ? 'N/A' : grade,
         flags,
+        ...(withheld ? { withheld: true } : {}),
         checkedAt: new Date().toISOString(),
       };
     } catch (err) {
