@@ -4,6 +4,7 @@ import httpx
 from typing import Optional, Dict, Any, Union
 from urllib.parse import quote
 from moltrust.models import Agent, Credential, Reputation, VerificationResult
+from moltrust.resolver import _check_document
 
 
 class MolTrustError(Exception):
@@ -45,7 +46,11 @@ class MolTrust:
         return data.get("verified", False)
 
     def resolve(self, did: str) -> Dict[str, Any]:
-        return self._handle_response(self._client.get(f"/identity/resolve/{quote(did, safe='')}"))
+        """The DID document for `did`. Raises ResolutionError(didNotResolved)
+        when the answer is not a document whose id is exactly `did`, the same
+        check MolTrustResolver makes (ops KLASSEN-SWEEP-1219, K6-14)."""
+        data = self._handle_response(self._client.get(f"/identity/resolve/{quote(did, safe='')}"))
+        return _check_document(did, data)
 
     def get_reputation(self, did: str) -> Reputation:
         data = self._handle_response(self._client.get(f"/reputation/query/{quote(did, safe='')}"))
@@ -109,7 +114,9 @@ class AsyncMolTrust:
         return self._handle_response(await self._client.get(f"/identity/verify/{quote(did, safe='')}")).get("verified", False)
 
     async def resolve(self, did: str) -> Dict[str, Any]:
-        return self._handle_response(await self._client.get(f"/identity/resolve/{quote(did, safe='')}"))
+        """See MolTrust.resolve: only a document for exactly `did` is returned."""
+        data = self._handle_response(await self._client.get(f"/identity/resolve/{quote(did, safe='')}"))
+        return _check_document(did, data)
 
     async def get_reputation(self, did: str) -> Reputation:
         data = self._handle_response(await self._client.get(f"/reputation/query/{quote(did, safe='')}"))

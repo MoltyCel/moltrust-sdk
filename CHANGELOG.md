@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## [Unreleased]
+
+### Fixed
+- `MolTrust.resolve()` and `AsyncMolTrust.resolve()` returned a DID document whose `id`
+  differed from the requested DID. They now raise `ResolutionError("didNotResolved")`, as
+  the two resolver classes have since 0.2.2.
+
 ## @moltrust/sdk [1.2.0] — 2026-12-24
 
 ### Added
