@@ -235,6 +235,69 @@ async def test_async_resolve_matching_document_and_plain_path():
     await r._client.aclose()
 
 
+# ── MolTrust.resolve / AsyncMolTrust.resolve bind the document too ────────────
+# K6-14 (ops KLASSEN-SWEEP-1219): the API client exported next to the resolver
+# returned any 200 body, so resolve("did:web:<host>") could hand back a
+# document whose id named another DID, with the host's keys.
+
+def _sync_client(handler):
+    from moltrust import MolTrust
+    c = MolTrust(api_key="test")
+    c._client.close()
+    c._client = httpx.Client(base_url=STUB_URL, transport=httpx.MockTransport(handler))
+    return c
+
+
+def _async_client(handler):
+    from moltrust import AsyncMolTrust
+    c = AsyncMolTrust(api_key="test")
+    c._client = httpx.AsyncClient(base_url=STUB_URL, transport=httpx.MockTransport(handler))
+    return c
+
+
+@pytest.mark.parametrize("did", ["did:web:example.org", "did:moltrust:abc"])
+def test_client_resolve_rejects_document_for_other_did(did):
+    handler, _ = _stub(_doc(OTHER_DID))
+    with pytest.raises(ResolutionError) as exc:
+        _sync_client(handler).resolve(did)
+    assert exc.value.reason == "didNotResolved"
+    assert exc.value.did == did
+
+
+@pytest.mark.parametrize("body", [{}, {"verificationMethod": []}, [], "x"])
+def test_client_resolve_rejects_body_without_id(body):
+    handler, _ = _stub(body)
+    with pytest.raises(ResolutionError):
+        _sync_client(handler).resolve("did:moltrust:abc")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("did", ["did:web:example.org", "did:moltrust:abc"])
+async def test_async_client_resolve_rejects_document_for_other_did(did):
+    handler, _ = _stub(_doc(OTHER_DID))
+    c = _async_client(handler)
+    with pytest.raises(ResolutionError) as exc:
+        await c.resolve(did)
+    assert exc.value.reason == "didNotResolved"
+    await c._client.aclose()
+
+
+def test_client_resolve_returns_the_matching_document():
+    """Silence probe: a document for the requested DID comes back unchanged."""
+    handler, seen = _stub()
+    doc = _sync_client(handler).resolve(OTHER_DID)
+    assert doc == _doc(OTHER_DID)
+    assert [unquote(p) for p in seen] == ["/identity/resolve/" + OTHER_DID]
+
+
+@pytest.mark.asyncio
+async def test_async_client_resolve_returns_the_matching_document():
+    handler, _ = _stub()
+    c = _async_client(handler)
+    assert await c.resolve(OTHER_DID) == _doc(OTHER_DID)
+    await c._client.aclose()
+
+
 # ── Live integration tests (require network + production API) ─────────────────
 
 
