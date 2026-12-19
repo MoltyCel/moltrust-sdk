@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { evaluate } from '@moltrust/aae';
 import type { VerifyOptions, AgentVerification } from './types';
-import { fetchTrustScore, fetchCredentialAAE } from './client';
+import { fetchTrustScore, fetchCredentialAAE, isRevoked, revocationInfo } from './client';
 import { extractFromHeaders } from './extract';
 
 export function verify(options: VerifyOptions = {}) {
@@ -34,7 +34,27 @@ export function verify(options: VerifyOptions = {}) {
 
       const flags = scoreData.flags ?? [];
 
-      // 3. Check minimum score
+      // 3. Refuse revoked DIDs, whatever minScore and blockFlags say
+      if (isRevoked(scoreData)) {
+        res.status(403).json({
+          error: 'agent_revoked',
+          did,
+          revoked: revocationInfo(scoreData),
+        });
+        return;
+      }
+
+      // Withheld score (< 3 endorsers): refused only when a minimum score is required
+      if (scoreData.withheld && minScore > 0) {
+        res.status(403).json({
+          error: 'agent_trust_score_withheld',
+          did,
+          required: minScore,
+        });
+        return;
+      }
+
+      // 3a. Check minimum score
       if (minScore > 0 && scoreData.trust_score < minScore) {
         res.status(403).json({
           error: 'agent_trust_score_insufficient',
@@ -103,6 +123,7 @@ export function verify(options: VerifyOptions = {}) {
         aaeEvaluation,
         credentialId: credentialId ?? undefined,
         verified: true,
+        ...(scoreData.withheld ? { withheld: true } : {}),
       };
 
       req.agentVerification = verification;

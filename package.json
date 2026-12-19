@@ -1,6 +1,6 @@
 {
   "name": "@moltrust/sdk",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MolTrust Agent Verification — verify AI agents in 3 lines of code",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

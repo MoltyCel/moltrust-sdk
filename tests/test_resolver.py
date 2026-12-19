@@ -8,6 +8,9 @@ Tests requiring network can be skipped with `pytest -m "not live"`.
 
 import os
 import sys
+from urllib.parse import unquote
+
+import httpx
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -117,6 +120,119 @@ def test_context_manager():
         assert r is not None
     # closing twice should not raise
     r.close()
+
+
+# ── Response binding and request path (mock transport, no network) ────────────
+
+STUB_URL = "http://resolver.test"
+OTHER_DID = "did:moltrust:0123456789abcdef"
+
+
+def _doc(did):
+    return {
+        "id": did,
+        "verificationMethod": [{
+            "id": did + "#k1",
+            "type": "Ed25519VerificationKey2020",
+            "controller": did,
+            "publicKeyMultibase": "z6MkTestKey",
+        }],
+    }
+
+
+def _stub(doc=None):
+    """Return (handler, seen): handler answers every request with `doc`
+    (default: a document for the DID in the request path); seen collects raw paths."""
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.raw_path.decode())
+        if doc is not None:
+            return httpx.Response(200, json=doc)
+        did = unquote(request.url.raw_path.decode().rsplit("/", 1)[-1])
+        return httpx.Response(200, json=_doc(did))
+
+    return handler, seen
+
+
+def _sync_resolver(handler):
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return MolTrustResolver(api_url=STUB_URL, http_client=client)
+
+
+def _async_resolver(handler):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return AsyncMolTrustResolver(api_url=STUB_URL, http_client=client)
+
+
+RESERVED_CHAR_DIDS = [
+    ("did:moltrust:x/../../../.well-known/did.json",
+     "/identity/resolve/did%3Amoltrust%3Ax%2F..%2F..%2F..%2F.well-known%2Fdid.json"),
+    ("did:moltrust:abc?debug=1#frag",
+     "/identity/resolve/did%3Amoltrust%3Aabc%3Fdebug%3D1%23frag"),
+]
+
+
+@pytest.mark.parametrize("did", ["did:web:example.org", "did:moltrust:abc"])
+def test_resolve_rejects_document_for_other_did(did):
+    handler, _ = _stub(_doc(OTHER_DID))
+    r = _sync_resolver(handler)
+    with pytest.raises(ResolutionError) as exc:
+        r.resolve(did)
+    assert exc.value.reason == "didNotResolved"
+    assert exc.value.did == did
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("did", ["did:web:example.org", "did:moltrust:abc"])
+async def test_async_resolve_rejects_document_for_other_did(did):
+    handler, _ = _stub(_doc(OTHER_DID))
+    r = _async_resolver(handler)
+    with pytest.raises(ResolutionError) as exc:
+        await r.resolve(did)
+    assert exc.value.reason == "didNotResolved"
+    assert exc.value.did == did
+    await r._client.aclose()
+
+
+@pytest.mark.parametrize("did,expected_path", RESERVED_CHAR_DIDS)
+def test_resolve_percent_encodes_did_in_path(did, expected_path):
+    handler, seen = _stub()
+    r = _sync_resolver(handler)
+    doc = r.resolve(did)
+    assert seen == [expected_path]
+    assert doc.id == did
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("did,expected_path", RESERVED_CHAR_DIDS)
+async def test_async_resolve_percent_encodes_did_in_path(did, expected_path):
+    handler, seen = _stub()
+    r = _async_resolver(handler)
+    doc = await r.resolve(did)
+    assert seen == [expected_path]
+    assert doc.id == did
+    await r._client.aclose()
+
+
+def test_resolve_matching_document_and_plain_path():
+    handler, seen = _stub(_doc(OTHER_DID))
+    r = _sync_resolver(handler)
+    doc = r.resolve(OTHER_DID)
+    assert doc.id == OTHER_DID
+    assert doc.verification_method[0]["publicKeyMultibase"] == "z6MkTestKey"
+    # The server sees the same path as before: only ':' is escaped, which decodes back.
+    assert [unquote(p) for p in seen] == ["/identity/resolve/" + OTHER_DID]
+
+
+@pytest.mark.asyncio
+async def test_async_resolve_matching_document_and_plain_path():
+    handler, seen = _stub(_doc(OTHER_DID))
+    r = _async_resolver(handler)
+    doc = await r.resolve(OTHER_DID)
+    assert doc.id == OTHER_DID
+    assert [unquote(p) for p in seen] == ["/identity/resolve/" + OTHER_DID]
+    await r._client.aclose()
 
 
 # ── Live integration tests (require network + production API) ─────────────────

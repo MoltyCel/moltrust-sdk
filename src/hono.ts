@@ -1,7 +1,7 @@
 // Hono adapter
 import { evaluate } from '@moltrust/aae';
 import type { VerifyOptions } from './types';
-import { fetchTrustScore, fetchCredentialAAE } from './client';
+import { fetchTrustScore, fetchCredentialAAE, isRevoked, revocationInfo } from './client';
 import { extractFromHeaders } from './extract';
 
 export function honoVerify(options: VerifyOptions = {}) {
@@ -24,6 +24,16 @@ export function honoVerify(options: VerifyOptions = {}) {
     try {
       const scoreData = await fetchTrustScore(did, apiBase);
       const flags = scoreData.flags ?? [];
+
+      // Refuse revoked DIDs, whatever minScore and blockFlags say
+      if (isRevoked(scoreData)) {
+        return c.json({ error: 'agent_revoked', did, revoked: revocationInfo(scoreData) }, 403);
+      }
+
+      // Withheld score (< 3 endorsers): refused only when a minimum score is required
+      if (scoreData.withheld && minScore > 0) {
+        return c.json({ error: 'agent_trust_score_withheld', did, required: minScore }, 403);
+      }
 
       if (minScore > 0 && scoreData.trust_score < minScore) {
         return c.json({
@@ -66,6 +76,7 @@ export function honoVerify(options: VerifyOptions = {}) {
         aae,
         credentialId,
         verified: true,
+        ...(scoreData.withheld ? { withheld: true } : {}),
       });
 
       return next();

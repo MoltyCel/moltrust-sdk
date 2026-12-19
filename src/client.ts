@@ -2,13 +2,39 @@ import type { AAE } from '@moltrust/aae';
 
 const DEFAULT_API = 'https://api.moltrust.ch';
 
+/** Revocation details reported for a revoked DID. */
+export interface RevocationInfo {
+  at?: string;
+  reason?: string;
+}
+
 export interface TrustScoreResponse {
   did: string;
   trust_score: number;
   grade: string;
   withheld: boolean;
+  /** Set when the DID has been revoked. */
+  revoked?: RevocationInfo | null;
   flags?: string[];
   flag_count?: number;
+}
+
+/**
+ * True if the trust-score response marks the DID as revoked: a truthy
+ * `revoked` field, grade "REVOKED", or a "revoked" flag. Any one is enough.
+ */
+export function isRevoked(data: Partial<TrustScoreResponse> | null | undefined): boolean {
+  if (!data) return false;
+  if (data.revoked) return true;
+  if (typeof data.grade === 'string' && data.grade.toUpperCase() === 'REVOKED') return true;
+  return Array.isArray(data.flags) && data.flags.some(
+    (f) => typeof f === 'string' && f.toLowerCase() === 'revoked',
+  );
+}
+
+/** Revocation details from a revoked response, if the API supplied an object. */
+export function revocationInfo(data: Partial<TrustScoreResponse>): RevocationInfo | undefined {
+  return data.revoked && typeof data.revoked === 'object' ? data.revoked : undefined;
 }
 
 export interface CredentialResponse {
