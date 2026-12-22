@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk [1.1.3] — unreleased
+
+### Fixed
+- With `requireAAE` set and no `evaluateAction`, the Express (`verify`) and Hono
+  (`honoVerify`) middleware accepted an envelope outside its validity window
+  (expired, or `issuedAt` in the future) and let the request through as
+  `verified: true`; the window was checked only inside `evaluate()`. Such an
+  envelope now answers 403 with `agent_aae_required` and reason
+  `inactive_envelope`. Without either option it is no longer attached to
+  `agentVerification.aae`.
+
+### Changed
+- With `evaluateAction` set, an expired or not yet valid envelope now answers
+  403 `agent_aae_required` with reason `inactive_envelope` instead of
+  `agent_action_not_permitted` with `credential_expired_or_not_yet_valid`.
+
 ## @moltrust/sdk [1.1.2] — 2026-12-22
 
 ### Fixed
