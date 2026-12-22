@@ -1,0 +1,118 @@
+// Invariant: mandate-decides-action (docs/invariants/mandate-decides-action.md).
+//
+// Rule 1 (behaviour): over every combination of adapter, credential lookup outcome,
+// minScore, requireAAE, evaluateAction and trust-score availability, a request that
+// reaches the handler satisfies:
+//   a. evaluateAction set  => verification present, verified true, aaeEvaluation.allowed
+//                             true, and aae.validity.holderBinding equals the request DID;
+//   b. requireAAE set      => verification present and aae bound to the request DID;
+//   c. aae attached at all => bound to the request DID.
+// Rule 2 (structure): the envelope decision lives in one place, src/mandate.ts. The
+// adapters call it and neither calls evaluate() or fetchCredentialAAE() itself, so a
+// fix in one adapter cannot miss the other.
+import fs from 'fs';
+import path from 'path';
+import { verify as expressVerify } from '../middleware';
+import { honoVerify } from '../hono';
+import { startStub, envelope, runExpress, runHono, ACTION, type Stub, type Outcome } from '../testing/stub';
+
+const DID = 'did:moltrust:invagent00000001';
+const OTHER = 'did:moltrust:invother00000001';
+
+let stub: Stub;
+
+const LOOKUPS: Record<string, unknown> = {
+  'cred-404': { status: 404, body: { detail: 'Not Found' } },
+  'cred-500': { status: 500, body: { error: 'internal' } },
+  'cred-badjson': { status: 200, body: '{not json' },
+  'cred-reset': 'reset',
+  'cred-empty': { status: 200, body: {} },
+  'cred-null': { status: 200, body: { authorizationEnvelope: null } },
+  'cred-string': { status: 200, body: { authorizationEnvelope: 'permit-all' } },
+  'cred-malformed': { status: 200, body: { authorizationEnvelope: { validity: { issuedAt: '2000-01-01T00:00:00Z', expiresAt: '2999-01-01T00:00:00Z' } } } },
+  'cred-other': { status: 200, body: { authorizationEnvelope: envelope(OTHER, [ACTION]) } },
+  'cred-other-wild': { status: 200, body: { authorizationEnvelope: envelope(OTHER, ['**']) } },
+  'cred-expired': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { expired: true }) } },
+  'cred-denied': { status: 200, body: { authorizationEnvelope: envelope(DID, ['commerce/*'], { deniedActions: [ACTION] }) } },
+  'cred-noaction': { status: 200, body: { authorizationEnvelope: envelope(DID, ['data/read']) } },
+  'cred-ok': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION]) } },
+};
+const CREDENTIALS: Array<string | null> = [null, ...Object.keys(LOOKUPS)];
+
+beforeAll(async () => {
+  stub = await startStub();
+  Object.assign(stub.creds, LOOKUPS);
+});
+
+afterAll(() => stub.close());
+
+function bound(v: any): boolean {
+  return !!v && !!v.aae && !!v.aae.validity && v.aae.validity.holderBinding === DID;
+}
+
+function violations(out: Outcome, opts: { requireAAE: boolean; evaluateAction?: string }): string[] {
+  if (!out.next) return [];
+  const v = out.verification;
+  const found: string[] = [];
+  if (opts.evaluateAction) {
+    if (!v) found.push('a: handler reached without verification');
+    else {
+      if (v.verified !== true) found.push('a: verified is not true');
+      if (!v.aaeEvaluation || v.aaeEvaluation.allowed !== true) found.push('a: no allowed aaeEvaluation');
+      if (!bound(v)) found.push('a: envelope not bound to the DID');
+    }
+  }
+  if (opts.requireAAE && !bound(v)) found.push('b: requireAAE without an envelope bound to the DID');
+  if (v && v.aae !== undefined && !bound(v)) found.push('c: envelope of another holder attached');
+  return found;
+}
+
+test('rule 1: no request reaches the handler without the mandate deciding', async () => {
+  const adapters: Array<[string, (o: any) => any, typeof runExpress]> = [
+    ['express', expressVerify, runExpress],
+    ['hono', honoVerify, runHono],
+  ];
+  const failures: string[] = [];
+  let cases = 0;
+  for (const [name, make, run] of adapters) {
+    for (const scoreUp of [true, false]) {
+      for (const minScore of [0, 50]) {
+        for (const requireAAE of [false, true]) {
+          for (const evaluateAction of [undefined, ACTION]) {
+            for (const cred of CREDENTIALS) {
+              // Port 1 refuses connections: the trust-score lookup fails.
+              const apiBase = scoreUp ? stub.apiBase : 'http://127.0.0.1:1';
+              const opts = { apiBase, minScore, requireAAE, evaluateAction, evaluateAmount: 50 };
+              const headers: Record<string, string> = { 'x-agent-did': DID };
+              if (cred) headers['x-agent-credential'] = cred;
+              const out = await run(make(opts), headers);
+              cases++;
+              for (const f of violations(out, { requireAAE, evaluateAction })) {
+                failures.push(`${name} score=${scoreUp ? 'up' : 'down'} minScore=${minScore} requireAAE=${requireAAE} evaluateAction=${evaluateAction ?? '-'} credential=${cred ?? '-'}: ${f}`);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  expect(cases).toBe(2 * 2 * 2 * 2 * 2 * CREDENTIALS.length);
+  expect(failures).toEqual([]);
+});
+
+test('rule 2: the envelope decision lives only in src/mandate.ts', () => {
+  const src = path.join(__dirname, '..');
+  const read = (f: string) => fs.readFileSync(path.join(src, f), 'utf8');
+  expect(fs.existsSync(path.join(src, 'mandate.ts'))).toBe(true);
+  for (const adapter of ['middleware.ts', 'hono.ts']) {
+    const code = read(adapter);
+    expect({ adapter, importsMandate: /from '\.\/mandate'/.test(code) }).toEqual({ adapter, importsMandate: true });
+    expect({ adapter, callsEvaluate: /\bevaluate\s*\(/.test(code) }).toEqual({ adapter, callsEvaluate: false });
+    expect({ adapter, callsLookup: /fetchCredentialAAE\s*\(/.test(code) }).toEqual({ adapter, callsLookup: false });
+  }
+  // No other source file outside mandate.ts calls evaluate() from @moltrust/aae.
+  const offenders = fs.readdirSync(src)
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'mandate.ts')
+    .filter((f) => /from '@moltrust\/aae'/.test(read(f)) && /\bevaluate\s*\(/.test(read(f)));
+  expect(offenders).toEqual([]);
+});
