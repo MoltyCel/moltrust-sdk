@@ -1,6 +1,6 @@
 // The envelope decision shared by the Express and Hono adapters.
 // Invariant: docs/invariants/mandate-decides-action.md
-import { evaluate, validate } from '@moltrust/aae';
+import { evaluate, isActive, validate } from '@moltrust/aae';
 import type { AAE, EvaluationResult } from '@moltrust/aae';
 import { fetchCredentialAAE } from './client';
 
@@ -8,7 +8,8 @@ export type MandateRefusalReason =
   | 'no_credential'
   | 'lookup_failed'
   | 'invalid_envelope'
-  | 'holder_mismatch';
+  | 'holder_mismatch'
+  | 'inactive_envelope';
 
 export type MandateDecision =
   | { ok: true; aae?: AAE; aaeEvaluation?: EvaluationResult }
@@ -32,9 +33,10 @@ export function needsEnvelope(opts: Pick<MandateOptions, 'requireAAE' | 'evaluat
  * Look up the envelope for credentialId and decide.
  *
  * With requireAAE or evaluateAction, the request passes only with an envelope that
- * validates against the AAE schema, whose validity.holderBinding equals did, and,
- * with evaluateAction, that evaluate() allows. Without either option the request
- * passes; an envelope is attached only if it is valid and bound to did.
+ * validates against the AAE schema, whose validity.holderBinding equals did, whose
+ * validity window holds (issuedAt <= now < expiresAt) and, with evaluateAction, that
+ * evaluate() allows. Without either option the request passes; an envelope is
+ * attached only if it is valid, bound to did and inside its validity window.
  */
 export async function decideMandate(
   did: string,
@@ -54,6 +56,7 @@ export async function decideMandate(
   else if (raw === undefined || raw === null) reason = 'lookup_failed';
   else if (!validate(raw).valid) reason = 'invalid_envelope';
   else if ((raw as AAE).validity.holderBinding !== did) reason = 'holder_mismatch';
+  else if (!isActive(raw as AAE)) reason = 'inactive_envelope';
   else aae = raw as AAE;
 
   if (!aae) {
