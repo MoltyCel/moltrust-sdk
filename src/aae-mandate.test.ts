@@ -25,6 +25,8 @@ beforeAll(async () => {
     status: 200,
     body: { authorizationEnvelope: { validity: { issuedAt: '2000-01-01T00:00:00Z', expiresAt: '2999-01-01T00:00:00Z' } } },
   };
+  stub.creds['cred-expired'] = { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { expired: true }) } };
+  stub.creds['cred-notyet'] = { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { notYetValid: true }) } };
   stub.creds['cred-ok'] = { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION]) } };
 });
 
@@ -70,6 +72,18 @@ describe.each(ADAPTERS)('%s: requireAAE accepts only an envelope bound to the DI
     expect(out.body.error).toBe('agent_aae_required');
   });
 
+  test.each([
+    ['expired envelope', 'cred-expired', 0],
+    ['expired envelope', 'cred-expired', 50],
+    ['envelope not yet valid', 'cred-notyet', 0],
+    ['envelope not yet valid', 'cred-notyet', 50],
+  ])('%s (%s, minScore %d) -> 403 inactive_envelope', async (_label, cred, minScore) => {
+    const out = await run(make({ apiBase: stub.apiBase, requireAAE: true, minScore }), { 'x-agent-did': DID, 'x-agent-credential': cred as string });
+    expect(out.next).toBe(false);
+    expect(out.status).toBe(403);
+    expect(out.body).toMatchObject({ error: 'agent_aae_required', reason: 'inactive_envelope' });
+  });
+
   test('bound envelope -> passes with the envelope attached', async () => {
     const out = await run(make({ apiBase: stub.apiBase, requireAAE: true }), { 'x-agent-did': DID, 'x-agent-credential': 'cred-ok' });
     expect(out.next).toBe(true);
@@ -104,6 +118,12 @@ describe.each(ADAPTERS)('%s: without evaluateAction and requireAAE nothing chang
 
   test('envelope of another holder is not attached', async () => {
     const out = await run(make({ apiBase: stub.apiBase }), { 'x-agent-did': DID, 'x-agent-credential': 'cred-other' });
+    expect(out.next).toBe(true);
+    expect(out.verification.aae).toBeUndefined();
+  });
+
+  test.each([['expired', 'cred-expired'], ['not yet valid', 'cred-notyet']])('%s envelope is not attached', async (_label, cred) => {
+    const out = await run(make({ apiBase: stub.apiBase }), { 'x-agent-did': DID, 'x-agent-credential': cred });
     expect(out.next).toBe(true);
     expect(out.verification.aae).toBeUndefined();
   });
