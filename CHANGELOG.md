@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## @moltrust/sdk [1.1.2] — unreleased
+## @moltrust/sdk [1.1.2] — 2026-12-22
 
 ### Fixed
 - With `evaluateAction` set, the Express (`verify`) and Hono (`honoVerify`)
