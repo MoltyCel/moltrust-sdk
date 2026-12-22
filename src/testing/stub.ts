@@ -8,9 +8,12 @@ export const ACTION = 'commerce/purchase';
 export function envelope(
   holder: string,
   allowedActions: string[],
-  opts: { expired?: boolean; deniedActions?: string[] } = {},
+  opts: { expired?: boolean; notYetValid?: boolean; deniedActions?: string[] } = {},
 ): Record<string, unknown> {
   const now = Date.now();
+  // expired: ended a day ago. notYetValid: issuedAt one hour ahead.
+  const issuedAt = opts.expired ? now - 3 * 86400e3 : opts.notYetValid ? now + 3600e3 : now - 3600e3;
+  const expiresAt = opts.expired ? now - 86400e3 : now + 86400e3;
   return {
     mandate: {
       purpose: ['commerce'],
@@ -24,8 +27,8 @@ export function envelope(
     validity: {
       issuer: 'did:moltrust:testissuer000001',
       holderBinding: holder,
-      issuedAt: new Date(now - (opts.expired ? 3 * 86400e3 : 3600e3)).toISOString(),
-      expiresAt: new Date(now + (opts.expired ? -86400e3 : 86400e3)).toISOString(),
+      issuedAt: new Date(issuedAt).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
       revocationEndpoint: 'https://example.invalid/revoke',
     },
   };

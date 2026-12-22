@@ -4,9 +4,11 @@
 // minScore, requireAAE, evaluateAction and trust-score availability, a request that
 // reaches the handler satisfies:
 //   a. evaluateAction set  => verification present, verified true, aaeEvaluation.allowed
-//                             true, and aae.validity.holderBinding equals the request DID;
-//   b. requireAAE set      => verification present and aae bound to the request DID;
-//   c. aae attached at all => bound to the request DID.
+//                             true, and aae usable (see below);
+//   b. requireAAE set      => verification present and aae usable;
+//   c. aae attached at all => usable.
+// Usable: aae.validity.holderBinding equals the request DID and
+// issuedAt <= now < expiresAt.
 // Rule 2 (structure): the envelope decision lives in one place, src/mandate.ts. The
 // adapters call it and neither calls evaluate() or fetchCredentialAAE() itself, so a
 // fix in one adapter cannot miss the other.
@@ -33,6 +35,7 @@ const LOOKUPS: Record<string, unknown> = {
   'cred-other': { status: 200, body: { authorizationEnvelope: envelope(OTHER, [ACTION]) } },
   'cred-other-wild': { status: 200, body: { authorizationEnvelope: envelope(OTHER, ['**']) } },
   'cred-expired': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { expired: true }) } },
+  'cred-notyet': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { notYetValid: true }) } },
   'cred-denied': { status: 200, body: { authorizationEnvelope: envelope(DID, ['commerce/*'], { deniedActions: [ACTION] }) } },
   'cred-noaction': { status: 200, body: { authorizationEnvelope: envelope(DID, ['data/read']) } },
   'cred-ok': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION]) } },
@@ -46,8 +49,10 @@ beforeAll(async () => {
 
 afterAll(() => stub.close());
 
-function bound(v: any): boolean {
-  return !!v && !!v.aae && !!v.aae.validity && v.aae.validity.holderBinding === DID;
+function usable(v: any): boolean {
+  if (!v || !v.aae || !v.aae.validity || v.aae.validity.holderBinding !== DID) return false;
+  const now = Date.now();
+  return Date.parse(v.aae.validity.issuedAt) <= now && now < Date.parse(v.aae.validity.expiresAt);
 }
 
 function violations(out: Outcome, opts: { requireAAE: boolean; evaluateAction?: string }): string[] {
@@ -59,11 +64,11 @@ function violations(out: Outcome, opts: { requireAAE: boolean; evaluateAction?: 
     else {
       if (v.verified !== true) found.push('a: verified is not true');
       if (!v.aaeEvaluation || v.aaeEvaluation.allowed !== true) found.push('a: no allowed aaeEvaluation');
-      if (!bound(v)) found.push('a: envelope not bound to the DID');
+      if (!usable(v)) found.push('a: envelope not bound to the DID or not active');
     }
   }
-  if (opts.requireAAE && !bound(v)) found.push('b: requireAAE without an envelope bound to the DID');
-  if (v && v.aae !== undefined && !bound(v)) found.push('c: envelope of another holder attached');
+  if (opts.requireAAE && !usable(v)) found.push('b: requireAAE without an active envelope bound to the DID');
+  if (v && v.aae !== undefined && !usable(v)) found.push('c: envelope of another holder or outside its validity attached');
   return found;
 }
 
