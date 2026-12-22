@@ -8,6 +8,31 @@ on:
   workflow_dispatch:
 
 jobs:
+  jest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      # ts-jest 29 declares typescript <6 as peer; the package builds with typescript 6.
+      - name: Install
+        run: npm ci --legacy-peer-deps
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # Offline suites only; src/index.test.ts calls the live API.
+      - name: Run offline tests and invariants
+        run: npx jest src/status.test.ts src/aae-mandate.test.ts src/invariants
+
   pytest:
     runs-on: ubuntu-latest
     strategy:

@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
-import { evaluate } from '@moltrust/aae';
 import type { VerifyOptions, AgentVerification } from './types';
-import { fetchTrustScore, fetchCredentialAAE, isRevoked, revocationInfo } from './client';
+import { fetchTrustScore, isRevoked, revocationInfo } from './client';
+import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 
 export function verify(options: VerifyOptions = {}) {
@@ -14,6 +14,7 @@ export function verify(options: VerifyOptions = {}) {
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
   } = options;
+  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase };
 
   return async function agentTrustMiddleware(
     req: Request,
@@ -78,40 +79,23 @@ export function verify(options: VerifyOptions = {}) {
         }
       }
 
-      // 4. Fetch AAE if credential provided
-      let aae = undefined;
-      let aaeEvaluation = undefined;
-
-      if (credentialId) {
-        aae = await fetchCredentialAAE(credentialId, apiBase);
-      }
-
-      if (requireAAE && !aae) {
-        res.status(403).json({
-          error: 'agent_aae_required',
-          did,
-          message: 'A valid Agent Authorization Envelope is required'
-        });
+      // 4./5. Envelope: with requireAAE or evaluateAction only a valid envelope bound
+      // to this DID passes, and evaluateAction must be allowed by it.
+      const mandate = await decideMandate(did, credentialId, mandateOptions);
+      if (!mandate.ok) {
+        res.status(mandate.status).json(
+          mandate.error === 'agent_aae_required'
+            ? {
+                error: mandate.error,
+                did,
+                reason: mandate.reason,
+                message: 'A valid Agent Authorization Envelope bound to this agent is required',
+              }
+            : { error: mandate.error, did, reason: mandate.reason },
+        );
         return;
       }
-
-      // 5. Evaluate AAE if present and action specified
-      if (aae && evaluateAction) {
-        aaeEvaluation = evaluate(aae, {
-          action: evaluateAction,
-          amount: evaluateAmount,
-          jurisdiction: evaluateJurisdiction,
-        });
-
-        if (!aaeEvaluation.allowed) {
-          res.status(403).json({
-            error: 'agent_action_not_permitted',
-            did,
-            reason: aaeEvaluation.reason,
-          });
-          return;
-        }
-      }
+      const { aae, aaeEvaluation } = mandate;
 
       // 6. Attach verification result to request
       const verification: AgentVerification = {
@@ -130,8 +114,8 @@ export function verify(options: VerifyOptions = {}) {
       next();
 
     } catch (err) {
-      // API error — fail open (log but continue) or fail closed based on minScore
-      if (minScore > 0) {
+      // API error: fail closed when a score or an envelope is required, else continue
+      if (minScore > 0 || needsEnvelope(mandateOptions)) {
         res.status(503).json({
           error: 'agent_verification_unavailable',
           message: 'Could not verify agent trust score'

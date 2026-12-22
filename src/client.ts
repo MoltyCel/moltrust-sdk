@@ -51,15 +51,22 @@ export async function fetchTrustScore(
   return res.json() as Promise<TrustScoreResponse>;
 }
 
+/**
+ * Raw `authorizationEnvelope` from the credential lookup, unchecked; undefined when the
+ * lookup fails or the answer has none. Callers must validate it and check its holder
+ * binding (src/mandate.ts does). api.moltrust.ch serves no such lookup today, so this
+ * returns undefined there and evaluateAction / requireAAE refuse.
+ */
 export async function fetchCredentialAAE(
   credentialId: string,
   apiBase = DEFAULT_API
-): Promise<AAE | undefined> {
+): Promise<unknown> {
   try {
     const res = await fetch(`${apiBase}/vc/aae/info?credentialId=${encodeURIComponent(credentialId)}`);
     if (!res.ok) return undefined;
-    const data = await res.json() as Record<string, any>;
-    return data.authorizationEnvelope;
+    const data = await res.json() as unknown;
+    if (!data || typeof data !== 'object') return undefined;
+    return (data as Record<string, unknown>).authorizationEnvelope ?? undefined;
   } catch {
     return undefined;
   }

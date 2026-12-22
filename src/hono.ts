@@ -1,7 +1,7 @@
 // Hono adapter
-import { evaluate } from '@moltrust/aae';
 import type { VerifyOptions } from './types';
-import { fetchTrustScore, fetchCredentialAAE, isRevoked, revocationInfo } from './client';
+import { fetchTrustScore, isRevoked, revocationInfo } from './client';
+import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 
 export function honoVerify(options: VerifyOptions = {}) {
@@ -14,6 +14,7 @@ export function honoVerify(options: VerifyOptions = {}) {
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
   } = options;
+  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase };
 
   return async function(c: any, next: any): Promise<any> {
     const headers = Object.fromEntries(c.req.raw.headers.entries());
@@ -51,22 +52,13 @@ export function honoVerify(options: VerifyOptions = {}) {
         }
       }
 
-      let aae = credentialId ? await fetchCredentialAAE(credentialId, apiBase) : undefined;
-
-      if (requireAAE && !aae) {
-        return c.json({ error: 'agent_aae_required' }, 403);
+      // Envelope: with requireAAE or evaluateAction only a valid envelope bound to
+      // this DID passes, and evaluateAction must be allowed by it.
+      const mandate = await decideMandate(did, credentialId, mandateOptions);
+      if (!mandate.ok) {
+        return c.json({ error: mandate.error, did, reason: mandate.reason }, mandate.status);
       }
-
-      if (aae && evaluateAction) {
-        const evaluation = evaluate(aae, {
-          action: evaluateAction,
-          amount: evaluateAmount,
-          jurisdiction: evaluateJurisdiction,
-        });
-        if (!evaluation.allowed) {
-          return c.json({ error: 'agent_action_not_permitted', reason: evaluation.reason }, 403);
-        }
-      }
+      const { aae, aaeEvaluation } = mandate;
 
       c.set('agentVerification', {
         did,
@@ -74,14 +66,18 @@ export function honoVerify(options: VerifyOptions = {}) {
         grade: scoreData.grade,
         flags,
         aae,
-        credentialId,
+        aaeEvaluation,
+        credentialId: credentialId ?? undefined,
         verified: true,
         ...(scoreData.withheld ? { withheld: true } : {}),
       });
 
       return next();
     } catch {
-      if (minScore > 0) return c.json({ error: 'agent_verification_unavailable' }, 503);
+      // Fail closed when a score or an envelope is required, else continue
+      if (minScore > 0 || needsEnvelope(mandateOptions)) {
+        return c.json({ error: 'agent_verification_unavailable' }, 503);
+      }
       return next();
     }
   };
