@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk [1.1.2] — unreleased
+
+### Fixed
+- With `evaluateAction` set, the Express (`verify`) and Hono (`honoVerify`)
+  middleware let a request through as `verified: true` without evaluating the
+  action whenever no envelope came back: the credential lookup failed (the API
+  does not serve `GET /vc/aae/info`, so it always failed), or the request had
+  no `X-Agent-Credential`. Both middleware now answer 403 with
+  `agent_aae_required` in these cases.
+- An envelope was used without checking `validity.holderBinding` against the
+  request DID, so a credential of another agent counted. With `evaluateAction`
+  or `requireAAE` such an envelope now answers 403 with `agent_aae_required`;
+  without either option it is no longer attached to `agentVerification.aae`.
+- A malformed envelope made the middleware call the next handler without a
+  verification when `minScore` was 0. Envelopes are now checked against the
+  AAE schema; an invalid one answers 403 with `agent_aae_required`.
+- The Hono middleware did not attach `aaeEvaluation`; it now does, like Express.
+
+### Changed
+- `agent_aae_required` responses carry a `reason`: `no_credential`,
+  `lookup_failed`, `invalid_envelope` or `holder_mismatch`.
+- With `evaluateAction` or `requireAAE` set, an API error answers 503
+  `agent_verification_unavailable` also when `minScore` is 0.
+- Until the API serves an envelope lookup, `evaluateAction` and `requireAAE`
+  refuse every agent. Before, `requireAAE` already did, and `evaluateAction`
+  checked nothing.
+
 ## [0.2.2] — 2026-12-17
 
 ### Fixed
