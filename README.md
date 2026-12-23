@@ -168,7 +168,7 @@ Informational anomaly signals — no score deduction:
 | Header | Purpose |
 |---|---|
 | `X-Agent-DID` | Agent's MolTrust DID (primary) |
-| `X-Agent-Credential` | Credential ID for AAE lookup |
+| `X-Agent-Credential` | Credential ID for AAE lookup, issued to the DID above. For a VerifiedSkillCredential: its `skillHash` |
 | `Authorization: Bearer did:...` | Fallback DID extraction |
 
 ---

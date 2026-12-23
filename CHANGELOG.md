@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk [1.1.4] — 2026-12-23
+
+### Fixed
+- `evaluateAction` and `requireAAE` refused every agent, a valid envelope included,
+  because the SDK asked `GET /vc/aae/info`, which the API does not serve. The
+  Express (`verify`) and Hono (`honoVerify`) middleware now ask
+  `GET /guard/vc/aae/envelope` with the credential ID and the request DID. The API
+  returns the envelope only if the credential was issued to that DID. The checks in
+  the SDK (AAE schema, `validity.holderBinding`, validity window, action) are
+  unchanged.
+
+### Changed
+- The `reason` of an `agent_aae_required` response can now also be
+  `credential_not_found`, `credential_revoked`, `holder_revoked` or
+  `credential_expired`. `lookup_failed` remains for every other failure of the
+  lookup.
+
+### Notes
+- `X-Agent-Credential` takes the skill hash (`sha256:…`) of a VerifiedSkillCredential,
+  or the row number of a credential that carries an envelope. Buyer agent, travel agent,
+  prediction and SalesGuard credentials are not stored by the API and cannot be looked up.
+- A VerifiedSkillCredential issued today allows `*`, which covers actions of one path
+  segment. `evaluateAction: 'purchase'` passes; `evaluateAction: 'commerce/purchase'`
+  answers 403 `agent_action_not_permitted`.
+- VerifiedSkillCredentials issued before 2026-12-23 can carry a `ttl` above the limit of
+  the AAE schema. They answer 403 `agent_aae_required` with reason `invalid_envelope`;
+  a new version of the skill file gets a new credential.
+
 ## @moltrust/sdk [1.1.3] — 2026-12-22
 
 ### Fixed

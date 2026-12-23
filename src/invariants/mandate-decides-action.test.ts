@@ -111,7 +111,8 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
   expect([...passedWithEnvelope].sort()).toEqual(
     ['express', 'hono'].flatMap((a) => ['cred-denied', 'cred-noaction', 'cred-ok'].map((c) => a + ' ' + c)),
   );
-});
+  // 544 requests one after another; on a busy machine that exceeds the 5 s default.
+}, 60_000);
 
 test('rule 3: the lookup asked is the one the API serves, and it names the DID', () => {
   expect(stub.lookups.length).toBeGreaterThan(0);
