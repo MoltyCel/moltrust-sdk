@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
-import { startStub, envelope, runExpress, runHono, ACTION, type Stub, type Outcome } from '../testing/stub';
+import { startStub, envelope, runExpress, runHono, ACTION, LOOKUP_PATH, type Stub, type Outcome } from '../testing/stub';
 
 const DID = 'did:moltrust:invagent00000001';
 const OTHER = 'did:moltrust:invother00000001';
@@ -38,6 +38,7 @@ const LOOKUPS: Record<string, unknown> = {
   'cred-notyet': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION], { notYetValid: true }) } },
   'cred-denied': { status: 200, body: { authorizationEnvelope: envelope(DID, ['commerce/*'], { deniedActions: [ACTION] }) } },
   'cred-noaction': { status: 200, body: { authorizationEnvelope: envelope(DID, ['data/read']) } },
+  'cred-revoked': { status: 410, body: { error: 'credential_revoked', authorizationEnvelope: envelope(DID, [ACTION]) } },
   'cred-ok': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION]) } },
 };
 const CREDENTIALS: Array<string | null> = [null, ...Object.keys(LOOKUPS)];
@@ -78,6 +79,7 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
     ['hono', honoVerify, runHono],
   ];
   const failures: string[] = [];
+  const passedWithEnvelope = new Set<string>();
   let cases = 0;
   for (const [name, make, run] of adapters) {
     for (const scoreUp of [true, false]) {
@@ -92,6 +94,7 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
               if (cred) headers['x-agent-credential'] = cred;
               const out = await run(make(opts), headers);
               cases++;
+              if (out.next && out.verification?.aae) passedWithEnvelope.add(name + ' ' + cred);
               for (const f of violations(out, { requireAAE, evaluateAction })) {
                 failures.push(`${name} score=${scoreUp ? 'up' : 'down'} minScore=${minScore} requireAAE=${requireAAE} evaluateAction=${evaluateAction ?? '-'} credential=${cred ?? '-'}: ${f}`);
               }
@@ -103,6 +106,16 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
   }
   expect(cases).toBe(2 * 2 * 2 * 2 * 2 * CREDENTIALS.length);
   expect(failures).toEqual([]);
+  // Rule 3: refusing everything satisfies the statement and is what 1.1.2 and 1.1.3 did.
+  // cred-noaction and cred-denied attach a valid envelope when only requireAAE is set.
+  expect([...passedWithEnvelope].sort()).toEqual(
+    ['express', 'hono'].flatMap((a) => ['cred-denied', 'cred-noaction', 'cred-ok'].map((c) => a + ' ' + c)),
+  );
+});
+
+test('rule 3: the lookup asked is the one the API serves, and it names the DID', () => {
+  expect(stub.lookups.length).toBeGreaterThan(0);
+  expect(stub.lookups.filter((l) => l.path !== LOOKUP_PATH || l.did !== DID)).toEqual([]);
 });
 
 test('rule 2: the envelope decision lives only in src/mandate.ts', () => {
