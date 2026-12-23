@@ -37,10 +37,15 @@ export function envelope(
 /** What the stub answers for a credential lookup. 'reset' drops the connection. */
 export type LookupAnswer = { status: number; body: unknown } | 'reset';
 
+/** The lookup api.moltrust.ch serves (moltguard, GET /vc/aae/envelope behind /guard). */
+export const LOOKUP_PATH = '/guard/vc/aae/envelope';
+
 export interface Stub {
   apiBase: string;
-  /** credentialId -> answer on any path carrying ?credentialId= */
+  /** credentialId -> answer on LOOKUP_PATH; any other path answers 404 */
   creds: Record<string, LookupAnswer>;
+  /** Every credential lookup received, whatever its path. */
+  lookups: Array<{ path: string; credentialId: string | null; did: string | null }>;
   /** DID -> trust-score body; unknown DIDs get score 85 */
   scores: Record<string, unknown>;
   close(): Promise<void>;
@@ -49,6 +54,7 @@ export interface Stub {
 export async function startStub(): Promise<Stub> {
   const creds: Record<string, LookupAnswer> = {};
   const scores: Record<string, unknown> = {};
+  const lookups: Stub['lookups'] = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://stub');
     const m = url.pathname.match(/^\/skill\/trust-score\/(.+)$/);
@@ -60,7 +66,10 @@ export async function startStub(): Promise<Stub> {
       return;
     }
     const cid = url.searchParams.get('credentialId');
-    const answer = cid !== null ? creds[cid] : undefined;
+    lookups.push({ path: url.pathname, credentialId: cid, did: url.searchParams.get('did') });
+    // The real route wants both parameters and answers nowhere else.
+    const served = url.pathname === LOOKUP_PATH && url.searchParams.get('did');
+    const answer = served && cid !== null ? creds[cid] : undefined;
     if (answer === 'reset') {
       req.socket.destroy();
       return;
@@ -78,6 +87,7 @@ export async function startStub(): Promise<Stub> {
     apiBase: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     creds,
     scores,
+    lookups,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

@@ -19,12 +19,18 @@ and inside its validity window, also when neither option is set.
 ## Rules
 
 1. Behaviour. The test runs both adapters over every combination of credential lookup
-   outcome (15 answers and no credential header), `minScore` 0 and 50, `requireAAE` on and
-   off, `evaluateAction` set and unset, trust-score lookup up and down (256 cases per
+   outcome (16 answers and no credential header), `minScore` 0 and 50, `requireAAE` on and
+   off, `evaluateAction` set and unset, trust-score lookup up and down (272 cases per
    adapter) and checks the statement on every request that reaches the handler.
 2. Structure. The envelope decision lives in `src/mandate.ts`. `middleware.ts` and
    `hono.ts` import it and call neither `evaluate()` nor `fetchCredentialAAE()` themselves;
    no other source file calls `evaluate()` from `@moltrust/aae`.
+
+3. Lookup. A valid envelope of the request DID gets through in both adapters, and every
+   credential lookup goes to `GET /guard/vc/aae/envelope` with both `credentialId` and
+   `did`. The API answers there only for the DID the credential was issued to
+   (moltguard `docs/invariants/envelope-lookup-bound.md`). The adapters still check the
+   binding themselves.
 
 ## Why
 
@@ -39,6 +45,10 @@ In 1.1.2 the validity window was checked only inside `evaluate()`. With `require
 an expired envelope (or one issued in the future) passed as `verified: true`, and without
 either option it was attached to `agentVerification.aae`. Rule 1 therefore checks the
 window on every attached envelope, not only on evaluated ones.
+
+1.1.2 and 1.1.3 refused every agent, a valid envelope included, because the API had no
+lookup bound to the DID. The statement holds for a middleware that refuses everything, so
+the test did not show it; rule 3 does.
 
 ## When this test fails
 

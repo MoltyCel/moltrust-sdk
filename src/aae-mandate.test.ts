@@ -5,7 +5,7 @@
 // Runs against a local HTTP stub, no external network.
 import { verify as expressVerify } from './middleware';
 import { honoVerify } from './hono';
-import { startStub, envelope, runExpress, runHono, ACTION, type Stub } from './testing/stub';
+import { startStub, envelope, runExpress, runHono, ACTION, LOOKUP_PATH, type Stub } from './testing/stub';
 
 const DID = 'did:moltrust:agent0000000001';
 const OTHER = 'did:moltrust:other0000000001';
@@ -105,6 +105,46 @@ describe.each(ADAPTERS)('%s: the mandate decides once an envelope is found', (_n
     expect(out.verification).toMatchObject({ did: DID, verified: true });
     expect(out.verification.aae.validity.holderBinding).toBe(DID);
     expect(out.verification.aaeEvaluation).toMatchObject({ allowed: true, reason: 'permitted' });
+  });
+});
+
+describe.each(ADAPTERS)('%s: the lookup asks for the envelope of the calling DID', (_name, make, run) => {
+  test('one request to the bound lookup, with credentialId and did', async () => {
+    stub.lookups.length = 0;
+    await run(make({ apiBase: stub.apiBase, requireAAE: true }), { 'x-agent-did': DID, 'x-agent-credential': 'cred-ok' });
+    expect(stub.lookups).toEqual([{ path: LOOKUP_PATH, credentialId: 'cred-ok', did: DID }]);
+  });
+
+  test('did and credentialId are encoded, neither can add a parameter', async () => {
+    stub.lookups.length = 0;
+    const did = 'did:web:example.com&did=' + DID;
+    await run(make({ apiBase: stub.apiBase, requireAAE: true }), { 'x-agent-did': did, 'x-agent-credential': 'cred-ok&did=' + DID });
+    expect(stub.lookups).toEqual([{ path: LOOKUP_PATH, credentialId: 'cred-ok&did=' + DID, did }]);
+  });
+
+  test.each([
+    [403, 'holder_mismatch', 'holder_mismatch'],
+    [404, 'credential_not_found', 'credential_not_found'],
+    [410, 'credential_revoked', 'credential_revoked'],
+    [410, 'holder_revoked', 'holder_revoked'],
+    [410, 'credential_expired', 'credential_expired'],
+    [410, 'inactive_envelope', 'inactive_envelope'],
+    [422, 'invalid_envelope', 'invalid_envelope'],
+    [503, 'lookup_unavailable', 'lookup_failed'],
+    [404, 'something new', 'lookup_failed'],
+    [404, 'constructor', 'lookup_failed'],
+  ])('API refusal %d %s -> 403 with reason %s', async (status, error, reason) => {
+    stub.creds['cred-refused'] = { status, body: { error, message: 'x' } };
+    const out = await run(make({ apiBase: stub.apiBase, evaluateAction: ACTION }), { 'x-agent-did': DID, 'x-agent-credential': 'cred-refused' });
+    expect(out.next).toBe(false);
+    expect(out.status).toBe(403);
+    expect(out.body).toMatchObject({ error: 'agent_aae_required', reason });
+  });
+
+  test('an envelope in a refusal is not used', async () => {
+    stub.creds['cred-refused'] = { status: 410, body: { error: 'credential_revoked', authorizationEnvelope: envelope(DID, [ACTION]) } };
+    const out = await run(make({ apiBase: stub.apiBase, evaluateAction: ACTION }), { 'x-agent-did': DID, 'x-agent-credential': 'cred-refused' });
+    expect(out.next).toBe(false);
   });
 });
 

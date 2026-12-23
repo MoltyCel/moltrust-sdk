@@ -2,14 +2,14 @@
 // Invariant: docs/invariants/mandate-decides-action.md
 import { evaluate, isActive, validate } from '@moltrust/aae';
 import type { AAE, EvaluationResult } from '@moltrust/aae';
-import { fetchCredentialAAE } from './client';
+import { fetchCredentialAAE, type LookupRefusal } from './client';
 
 export type MandateRefusalReason =
   | 'no_credential'
-  | 'lookup_failed'
   | 'invalid_envelope'
   | 'holder_mismatch'
-  | 'inactive_envelope';
+  | 'inactive_envelope'
+  | LookupRefusal;
 
 export type MandateDecision =
   | { ok: true; aae?: AAE; aaeEvaluation?: EvaluationResult }
@@ -30,7 +30,7 @@ export function needsEnvelope(opts: Pick<MandateOptions, 'requireAAE' | 'evaluat
 }
 
 /**
- * Look up the envelope for credentialId and decide.
+ * Look up the envelope for credentialId, as issued to did, and decide.
  *
  * With requireAAE or evaluateAction, the request passes only with an envelope that
  * validates against the AAE schema, whose validity.holderBinding equals did, whose
@@ -45,15 +45,13 @@ export async function decideMandate(
 ): Promise<MandateDecision> {
   const required = needsEnvelope(opts);
 
-  let raw: unknown;
-  if (credentialId) {
-    raw = await fetchCredentialAAE(credentialId, opts.apiBase);
-  }
+  const answer = credentialId ? await fetchCredentialAAE(credentialId, did, opts.apiBase) : undefined;
+  const raw = answer && 'envelope' in answer ? answer.envelope : undefined;
 
   let reason: MandateRefusalReason | undefined;
   let aae: AAE | undefined;
-  if (!credentialId) reason = 'no_credential';
-  else if (raw === undefined || raw === null) reason = 'lookup_failed';
+  if (!answer) reason = 'no_credential';
+  else if ('refused' in answer) reason = answer.refused;
   else if (!validate(raw).valid) reason = 'invalid_envelope';
   else if ((raw as AAE).validity.holderBinding !== did) reason = 'holder_mismatch';
   else if (!isActive(raw as AAE)) reason = 'inactive_envelope';

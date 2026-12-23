@@ -1,5 +1,3 @@
-import type { AAE } from '@moltrust/aae';
-
 const DEFAULT_API = 'https://api.moltrust.ch';
 
 /** Revocation details reported for a revoked DID. */
@@ -37,11 +35,6 @@ export function revocationInfo(data: Partial<TrustScoreResponse>): RevocationInf
   return data.revoked && typeof data.revoked === 'object' ? data.revoked : undefined;
 }
 
-export interface CredentialResponse {
-  credentialId: string;
-  authorizationEnvelope?: AAE;
-}
-
 export async function fetchTrustScore(
   did: string,
   apiBase = DEFAULT_API
@@ -51,23 +44,43 @@ export async function fetchTrustScore(
   return res.json() as Promise<TrustScoreResponse>;
 }
 
+/** Reasons the API gives for refusing an envelope that are passed on as they are. */
+const REFUSALS = [
+  'credential_not_found',
+  'holder_mismatch',
+  'credential_revoked',
+  'holder_revoked',
+  'credential_expired',
+  'inactive_envelope',
+  'invalid_envelope',
+] as const;
+
+export type LookupRefusal = (typeof REFUSALS)[number] | 'lookup_failed';
+
+export type EnvelopeAnswer = { envelope: unknown } | { refused: LookupRefusal };
+
 /**
- * Raw `authorizationEnvelope` from the credential lookup, unchecked; undefined when the
- * lookup fails or the answer has none. Callers must validate it and check its holder
- * binding (src/mandate.ts does). api.moltrust.ch serves no such lookup today, so this
- * returns undefined there and evaluateAction / requireAAE refuse.
+ * Ask the API for the envelope of credentialId as issued to did. The API compares the
+ * two (moltguard docs/invariants/envelope-lookup-bound.md); the envelope is returned
+ * unchecked all the same, and src/mandate.ts validates it and its holder binding.
+ * Never throws: every failure is a refusal.
  */
 export async function fetchCredentialAAE(
   credentialId: string,
+  did: string,
   apiBase = DEFAULT_API
-): Promise<unknown> {
+): Promise<EnvelopeAnswer> {
   try {
-    const res = await fetch(`${apiBase}/vc/aae/info?credentialId=${encodeURIComponent(credentialId)}`);
-    if (!res.ok) return undefined;
-    const data = await res.json() as unknown;
-    if (!data || typeof data !== 'object') return undefined;
-    return (data as Record<string, unknown>).authorizationEnvelope ?? undefined;
+    const query = `credentialId=${encodeURIComponent(credentialId)}&did=${encodeURIComponent(did)}`;
+    const res = await fetch(`${apiBase}/guard/vc/aae/envelope?${query}`);
+    const data = await res.json() as Record<string, unknown> | null;
+    if (!res.ok) {
+      const refused = REFUSALS.find((r) => r === data?.error);
+      return { refused: refused ?? 'lookup_failed' };
+    }
+    const envelope = data?.authorizationEnvelope;
+    return envelope === undefined || envelope === null ? { refused: 'lookup_failed' } : { envelope };
   } catch {
-    return undefined;
+    return { refused: 'lookup_failed' };
   }
 }
