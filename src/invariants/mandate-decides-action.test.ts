@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
-import { startStub, envelope, runExpress, runHono, ACTION, LOOKUP_PATH, type Stub, type Outcome } from '../testing/stub';
+import { startStub, envelope, jws, claims, runExpress, runHono, ACTION, LOOKUP_PATH, type Stub, type Outcome } from '../testing/stub';
 
 const DID = 'did:moltrust:invagent00000001';
 const OTHER = 'did:moltrust:invother00000001';
@@ -41,7 +41,18 @@ const LOOKUPS: Record<string, unknown> = {
   'cred-revoked': { status: 410, body: { error: 'credential_revoked', authorizationEnvelope: envelope(DID, [ACTION]) } },
   'cred-ok': { status: 200, body: { authorizationEnvelope: envelope(DID, [ACTION]) } },
 };
-const CREDENTIALS: Array<string | null> = [null, ...Object.keys(LOOKUPS)];
+/** The agent sends the credential itself. The label stands for the JWS in messages. */
+const PRESENTED: Record<string, string> = {
+  'jws-ok': jws(claims('BuyerAgentCredential', DID, envelope(DID, [ACTION]))),
+  'jws-noaction': jws(claims('BuyerAgentCredential', DID, envelope(DID, ['data/read']))),
+  'jws-other': jws(claims('BuyerAgentCredential', OTHER, envelope(OTHER, ['**']))),
+  'jws-other-inside': jws(claims('BuyerAgentCredential', DID, envelope(OTHER, ['**']))),
+  'jws-expired': jws(claims('BuyerAgentCredential', DID, envelope(DID, [ACTION], { expired: true }))),
+  'jws-notyet': jws(claims('BuyerAgentCredential', DID, envelope(DID, [ACTION], { notYetValid: true }))),
+  'jws-unsigned': jws(claims('BuyerAgentCredential', DID, envelope(DID, [ACTION]))).replace(/[^.]+$/, 'AAAA'),
+  'jws-othertype': jws(claims('TrustProof', DID, envelope(DID, [ACTION]))),
+};
+const CREDENTIALS: Array<string | null> = [null, ...Object.keys(LOOKUPS), ...Object.keys(PRESENTED)];
 
 beforeAll(async () => {
   stub = await startStub();
@@ -89,9 +100,9 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
             for (const cred of CREDENTIALS) {
               // Port 1 refuses connections: the trust-score lookup fails.
               const apiBase = scoreUp ? stub.apiBase : 'http://127.0.0.1:1';
-              const opts = { apiBase, minScore, requireAAE, evaluateAction, evaluateAmount: 50 };
+              const opts = { apiBase, issuerDidUrl: stub.issuerDidUrl, minScore, requireAAE, evaluateAction, evaluateAmount: 50 };
               const headers: Record<string, string> = { 'x-agent-did': DID };
-              if (cred) headers['x-agent-credential'] = cred;
+              if (cred) headers['x-agent-credential'] = PRESENTED[cred] ?? cred;
               const out = await run(make(opts), headers);
               cases++;
               if (out.next && out.verification?.aae) passedWithEnvelope.add(name + ' ' + cred);
@@ -107,16 +118,19 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
   expect(cases).toBe(2 * 2 * 2 * 2 * 2 * CREDENTIALS.length);
   expect(failures).toEqual([]);
   // Rule 3: refusing everything satisfies the statement and is what 1.1.2 and 1.1.3 did.
-  // cred-noaction and cred-denied attach a valid envelope when only requireAAE is set.
+  // cred-noaction, cred-denied and jws-noaction attach a valid envelope when only
+  // requireAAE is set.
   expect([...passedWithEnvelope].sort()).toEqual(
-    ['express', 'hono'].flatMap((a) => ['cred-denied', 'cred-noaction', 'cred-ok'].map((c) => a + ' ' + c)),
+    ['express', 'hono'].flatMap((a) => ['cred-denied', 'cred-noaction', 'cred-ok', 'jws-noaction', 'jws-ok'].map((c) => a + ' ' + c)),
   );
-  // 544 requests one after another; on a busy machine that exceeds the 5 s default.
+  // 800 requests one after another; on a busy machine that exceeds the 5 s default.
 }, 60_000);
 
 test('rule 3: the lookup asked is the one the API serves, and it names the DID', () => {
   expect(stub.lookups.length).toBeGreaterThan(0);
   expect(stub.lookups.filter((l) => l.path !== LOOKUP_PATH || l.did !== DID)).toEqual([]);
+  // Rule 4: a presented credential is checked here and never sent anywhere.
+  expect(stub.lookups.filter((l) => l.credentialId?.includes('.'))).toEqual([]);
 });
 
 test('rule 2: the envelope decision lives only in src/mandate.ts', () => {
@@ -127,7 +141,7 @@ test('rule 2: the envelope decision lives only in src/mandate.ts', () => {
     const code = read(adapter);
     expect({ adapter, importsMandate: /from '\.\/mandate'/.test(code) }).toEqual({ adapter, importsMandate: true });
     expect({ adapter, callsEvaluate: /\bevaluate\s*\(/.test(code) }).toEqual({ adapter, callsEvaluate: false });
-    expect({ adapter, callsLookup: /fetchCredentialAAE\s*\(/.test(code) }).toEqual({ adapter, callsLookup: false });
+    expect({ adapter, callsLookup: /(fetchCredentialAAE|readPresentedCredential)\s*\(/.test(code) }).toEqual({ adapter, callsLookup: false });
   }
   // No other source file outside mandate.ts calls evaluate() from @moltrust/aae.
   const offenders = fs.readdirSync(src)
