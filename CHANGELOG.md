@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## @moltrust/sdk [1.1.4] — unreleased
+## @moltrust/sdk [1.1.4] — 2026-12-23
 
 ### Fixed
 - `evaluateAction` and `requireAAE` refused every agent, a valid envelope included,
@@ -27,8 +27,14 @@ Version headings without a package name refer to the Python package `moltrust`
 
 ### Notes
 - `X-Agent-Credential` takes the skill hash (`sha256:…`) of a VerifiedSkillCredential,
-  or the row number of a credential that carries an envelope. Buyer agent, travel agent
-  and prediction credentials are not stored by the API and cannot be looked up.
+  or the row number of a credential that carries an envelope. Buyer agent, travel agent,
+  prediction and SalesGuard credentials are not stored by the API and cannot be looked up.
+- A VerifiedSkillCredential issued today allows `*`, which covers actions of one path
+  segment. `evaluateAction: 'purchase'` passes; `evaluateAction: 'commerce/purchase'`
+  answers 403 `agent_action_not_permitted`.
+- VerifiedSkillCredentials issued before 2026-12-23 can carry a `ttl` above the limit of
+  the AAE schema. They answer 403 `agent_aae_required` with reason `invalid_envelope`;
+  a new version of the skill file gets a new credential.
 
 ## @moltrust/sdk [1.1.3] — 2026-12-22
 
