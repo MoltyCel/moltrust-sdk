@@ -13,8 +13,9 @@ export function verify(options: VerifyOptions = {}) {
     evaluateAmount,
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
+    issuerDidUrl,
   } = options;
-  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase };
+  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase, issuerDidUrl };
 
   return async function agentTrustMiddleware(
     req: Request,
@@ -22,7 +23,7 @@ export function verify(options: VerifyOptions = {}) {
     next: NextFunction
   ): Promise<void> {
     // 1. Extract agent DID from request
-    const { did, credentialId } = extractFromHeaders(req.headers as Record<string, string | undefined>);
+    const { did, credential, credentialId } = extractFromHeaders(req.headers as Record<string, string | undefined>);
 
     if (!did) {
       // No DID present — pass through (non-agent request)
@@ -81,7 +82,7 @@ export function verify(options: VerifyOptions = {}) {
 
       // 4./5. Envelope: with requireAAE or evaluateAction only a valid envelope bound
       // to this DID passes, and evaluateAction must be allowed by it.
-      const mandate = await decideMandate(did, credentialId, mandateOptions);
+      const mandate = await decideMandate(did, credential, mandateOptions);
       if (!mandate.ok) {
         res.status(mandate.status).json(
           mandate.error === 'agent_aae_required'

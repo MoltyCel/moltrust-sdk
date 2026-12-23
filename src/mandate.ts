@@ -2,14 +2,15 @@
 // Invariant: docs/invariants/mandate-decides-action.md
 import { evaluate, isActive, validate } from '@moltrust/aae';
 import type { AAE, EvaluationResult } from '@moltrust/aae';
-import { fetchCredentialAAE, type LookupRefusal } from './client';
+import { fetchCredentialAAE } from './client';
+import { isPresentedCredential, readPresentedCredential, type PresentedRefusal } from './presented';
 
 export type MandateRefusalReason =
   | 'no_credential'
   | 'invalid_envelope'
   | 'holder_mismatch'
   | 'inactive_envelope'
-  | LookupRefusal;
+  | PresentedRefusal;
 
 export type MandateDecision =
   | { ok: true; aae?: AAE; aaeEvaluation?: EvaluationResult }
@@ -22,6 +23,7 @@ export interface MandateOptions {
   evaluateAmount?: number;
   evaluateJurisdiction?: string;
   apiBase: string;
+  issuerDidUrl?: string;
 }
 
 /** True when the options make the request depend on an envelope. */
@@ -30,7 +32,8 @@ export function needsEnvelope(opts: Pick<MandateOptions, 'requireAAE' | 'evaluat
 }
 
 /**
- * Look up the envelope for credentialId, as issued to did, and decide.
+ * Get the envelope for credential, as issued to did, and decide. credential is an ID to
+ * look up, or the credential itself as a JWS whose signature is checked here.
  *
  * With requireAAE or evaluateAction, the request passes only with an envelope that
  * validates against the AAE schema, whose validity.holderBinding equals did, whose
@@ -40,12 +43,16 @@ export function needsEnvelope(opts: Pick<MandateOptions, 'requireAAE' | 'evaluat
  */
 export async function decideMandate(
   did: string,
-  credentialId: string | null | undefined,
+  credential: string | null | undefined,
   opts: MandateOptions,
 ): Promise<MandateDecision> {
   const required = needsEnvelope(opts);
 
-  const answer = credentialId ? await fetchCredentialAAE(credentialId, did, opts.apiBase) : undefined;
+  const answer = !credential
+    ? undefined
+    : isPresentedCredential(credential)
+      ? await readPresentedCredential(credential, did, opts.issuerDidUrl)
+      : await fetchCredentialAAE(credential, did, opts.apiBase);
   const raw = answer && 'envelope' in answer ? answer.envelope : undefined;
 
   let reason: MandateRefusalReason | undefined;
