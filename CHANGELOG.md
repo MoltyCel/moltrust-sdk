@@ -8,6 +8,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk [1.2.0] — 2026-12-24
+
+### Added
+- `X-Agent-Credential` also takes the signed credential itself, as the compact JWS MolTrust
+  issued (`proof.jws`, for a prediction credential the field `jws`). This is the way for
+  buyer agent, travel agent, prediction and SalesGuard credentials: the API does not store
+  them, so 1.1.4 refused their holders with `credential_not_found`. The Express and Hono
+  middleware check the signature against the keys in
+  `https://moltrust.ch/.well-known/did.json`, the issuer, the credential type, that the
+  subject is the DID in `X-Agent-DID`, and the expiry. The envelope then passes the same
+  checks as one from the lookup.
+- Option `issuerDidUrl`, if you mirror the DID document.
+- Refusal reasons `credential_unverifiable` and `no_envelope`.
+
+### Changed
+- A value of `X-Agent-Credential` that contains a dot is now read as a credential. No
+  credential ID contains a dot. For a presented credential
+  `agentVerification.credentialId` is not set.
+
+### Notes
+- A travel credential issued before 2026-12-24 carries its authorization envelope outside
+  the signature and is refused with `no_envelope`. A newly issued one works.
+- Checking a presented credential needs Ed25519 in WebCrypto: Node 20 or later.
+- The agent hands the whole credential to your service. A travel credential includes the
+  list of travelers. The header is about 1.5 to 1.8 KB long.
+- A presented credential cannot be revoked on its own. It ends with its expiry; a revoked
+  DID is refused as before.
+- The credential shows that MolTrust issued it to this DID, not that the caller controls
+  the DID. `X-Agent-DID` remains a claim, as with a credential ID.
+- An envelope that allows `*` covers actions of one path segment: `purchase` passes,
+  `commerce/purchase` answers 403 `agent_action_not_permitted`.
+
 ## @moltrust/sdk [1.1.4] — 2026-12-23
 
 ### Fixed
