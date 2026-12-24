@@ -1,11 +1,15 @@
 // Extract agent DID and credential from request headers/body
 // Convention:
 //   X-Agent-DID: did:moltrust:agent042
-//   X-Agent-Credential: <credentialId>
+//   X-Agent-Credential: <credentialId>, or the credential itself as a compact JWS
 //   Authorization: Bearer <did> (fallback)
+import { isPresentedCredential } from './presented';
 
 export interface ExtractedAgent {
   did: string | null;
+  /** X-Agent-Credential as sent: an ID or a JWS. */
+  credential: string | null;
+  /** Set only for an ID, so that a whole credential does not end up in logs as one. */
   credentialId: string | null;
 }
 
@@ -16,12 +20,13 @@ export function extractFromHeaders(headers: Record<string, string | string[] | u
     extractBearerDid(headers['authorization'] as string) ||
     null;
 
-  const credentialId =
+  const credential =
     (headers['x-agent-credential'] as string) ||
     (headers['x-moltrust-credential'] as string) ||
     null;
 
-  return { did, credentialId };
+  const credentialId = credential && !isPresentedCredential(credential) ? credential : null;
+  return { did, credential, credentialId };
 }
 
 function extractBearerDid(auth?: string): string | null {

@@ -13,12 +13,13 @@ export function honoVerify(options: VerifyOptions = {}) {
     evaluateAmount,
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
+    issuerDidUrl,
   } = options;
-  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase };
+  const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase, issuerDidUrl };
 
   return async function(c: any, next: any): Promise<any> {
     const headers = Object.fromEntries(c.req.raw.headers.entries());
-    const { did, credentialId } = extractFromHeaders(headers);
+    const { did, credential, credentialId } = extractFromHeaders(headers);
 
     if (!did) return next();
 
@@ -54,7 +55,7 @@ export function honoVerify(options: VerifyOptions = {}) {
 
       // Envelope: with requireAAE or evaluateAction only a valid envelope bound to
       // this DID passes, and evaluateAction must be allowed by it.
-      const mandate = await decideMandate(did, credentialId, mandateOptions);
+      const mandate = await decideMandate(did, credential, mandateOptions);
       if (!mandate.ok) {
         return c.json({ error: mandate.error, did, reason: mandate.reason }, mandate.status);
       }

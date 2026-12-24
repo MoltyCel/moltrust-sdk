@@ -1,6 +1,7 @@
 # Invariant: mandate-decides-action
 
-Test: `src/invariants/mandate-decides-action.test.ts` (runs in CI, job `jest`).
+Tests: `src/invariants/mandate-decides-action.test.ts`,
+`src/invariants/presented-credential.test.ts` (run in CI, job `jest`).
 
 ## Statement
 
@@ -19,11 +20,12 @@ and inside its validity window, also when neither option is set.
 ## Rules
 
 1. Behaviour. The test runs both adapters over every combination of credential lookup
-   outcome (16 answers and no credential header), `minScore` 0 and 50, `requireAAE` on and
-   off, `evaluateAction` set and unset, trust-score lookup up and down (272 cases per
-   adapter) and checks the statement on every request that reaches the handler.
+   outcome (16 answers, 8 presented credentials and no credential header), `minScore` 0 and
+   50, `requireAAE` on and off, `evaluateAction` set and unset, trust-score lookup up and
+   down (400 cases per adapter) and checks the statement on every request that reaches the handler.
 2. Structure. The envelope decision lives in `src/mandate.ts`. `middleware.ts` and
-   `hono.ts` import it and call neither `evaluate()` nor `fetchCredentialAAE()` themselves;
+   `hono.ts` import it and call none of `evaluate()`, `fetchCredentialAAE()` and
+   `readPresentedCredential()` themselves;
    no other source file calls `evaluate()` from `@moltrust/aae`.
 
 3. Lookup. A valid envelope of the request DID gets through in both adapters, and every
@@ -31,6 +33,20 @@ and inside its validity window, also when neither option is set.
    `did`. The API answers there only for the DID the credential was issued to
    (moltguard `docs/invariants/envelope-lookup-bound.md`). The adapters still check the
    binding themselves.
+4. Presented credential. `X-Agent-Credential` with a dot in it is a credential, not an ID.
+   Its envelope counts only if the JWS verifies with a `moltguard-key-*` that
+   `did:web:moltrust.ch` lists under `assertionMethod`, the issuer is MolTrust, the type is
+   one of the five in `src/presented.ts`, the subject is the request DID and the credential
+   has not expired. The envelope then goes through the same checks as one from the lookup.
+   The credential is sent to no API and is not put into `agentVerification.credentialId`.
+   An unreachable DID document refuses.
+
+Neither path shows that the caller controls the request DID: `X-Agent-DID` is a claim. Who
+holds a copy of a credential can present it together with the DID it was issued to, as with
+an ID. An integrator who needs that proof has to authenticate the agent.
+
+A presented credential cannot be revoked on its own, MolTrust keeps no record of it. It ends
+with its expiry, or when the DID is revoked, which the trust-score lookup reports.
 
 ## Why
 
@@ -49,6 +65,9 @@ window on every attached envelope, not only on evaluated ones.
 1.1.2 and 1.1.3 refused every agent, a valid envelope included, because the API had no
 lookup bound to the DID. The statement holds for a middleware that refuses everything, so
 the test did not show it; rule 3 does.
+
+Buyer agent, travel agent, prediction and SalesGuard credentials are signed and not stored,
+so 1.1.4 still refused their holders. Rule 4 lets them through on the signature.
 
 ## When this test fails
 

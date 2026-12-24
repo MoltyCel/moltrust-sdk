@@ -10,6 +10,7 @@ export interface AgentVerification {
   flags: string[];
   aae?: AAE;
   aaeEvaluation?: EvaluationResult;
+  /** The ID from X-Agent-Credential. Absent when the agent presented the credential itself. */
   credentialId?: string;
   verified: boolean;
   /** True when the trust score is withheld (fewer than 3 endorsers); only let through with minScore 0. */
@@ -49,6 +50,7 @@ export interface VerifyOptions {
   evaluateJurisdiction?: string; // ISO 3166-1 alpha-2
   onUnauthorized?: (reason: string) => void; // custom handler
   apiBase?: string;            // MolTrust API base URL, default: https://api.moltrust.ch
+  issuerDidUrl?: string;       // DID document with the keys for presented credentials, default: https://moltrust.ch/.well-known/did.json
 }
 
 /** Options for AgentTrust.register() */
