@@ -1,6 +1,7 @@
 # Invariant: holder-proof-per-request
 
-Test: `src/invariants/holder-proof-per-request.test.ts` (runs in CI, job `jest`).
+Tests: `src/invariants/holder-proof-per-request.test.ts` for the middleware and
+`src/invariants/sign-request.test.ts` for the signing functions (both run in CI, job `jest`).
 
 ## Statement
 
@@ -16,6 +17,40 @@ credential get through.
 
 A request that names no DID passes as before, without `agentVerification`. A handler that is
 for agents only has to check that `agentVerification` is set.
+
+## Signing with the SDK
+
+One call returns the headers `X-Agent-DID`, `Signature-Input` and `Signature` for one request.
+`privateKey` is the 32-byte Ed25519 seed of the agent's DID, as bytes or 64 hex characters.
+Call it for every request, right before sending.
+
+TypeScript (`@moltrust/sdk`):
+
+```ts
+import { signRequest } from '@moltrust/sdk';
+
+const url = 'https://shop.example/buy';
+const proof = await signRequest({ did, privateKey, method: 'POST', url });
+await fetch(url, { method: 'POST', headers: { ...proof, 'X-Agent-Credential': credential } });
+```
+
+Python (`pip install "moltrust[holder-proof]"`, which adds `cryptography`):
+
+```python
+import httpx
+from moltrust import sign_request
+
+with httpx.Client() as client:
+    request = client.build_request("POST", "https://shop.example/buy", json=order)
+    request.headers.update(sign_request(
+        did=did, private_key=seed, method=request.method, url=request.url))
+    client.send(request)
+```
+
+Both sign the URL as `fetch` and `httpx` send it. A client that writes path or query
+differently on the way out breaks the signature, and the request is refused. After a key
+rotation, pass the new entry under `authentication` as `keyId` (`key_id` in Python). A
+redirected request needs a new proof for the new URL.
 
 ## What the agent sends
 
