@@ -3,6 +3,7 @@ import type { VerifyOptions } from './types';
 import { fetchTrustScore, isRevoked, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
+import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
 
 export function honoVerify(options: VerifyOptions = {}) {
   const {
@@ -14,8 +15,10 @@ export function honoVerify(options: VerifyOptions = {}) {
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
     issuerDidUrl,
+    requireHolderProof,
   } = options;
   const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase, issuerDidUrl };
+  const checkProof = requireHolderProof === undefined ? undefined : holderProofCheck(requireHolderProof, apiBase);
 
   return async function(c: any, next: any): Promise<any> {
     const headers = Object.fromEntries(c.req.raw.headers.entries());
@@ -53,6 +56,12 @@ export function honoVerify(options: VerifyOptions = {}) {
         }
       }
 
+      // With requireHolderProof the caller must have signed this request with the key of the DID
+      const refusal = await checkProof?.(did, { method: c.req.raw.method, url: c.req.raw.url, headers });
+      if (refusal) {
+        return c.json({ error: 'agent_proof_required', did, reason: refusal, message: PROOF_MESSAGE }, 403);
+      }
+
       // Envelope: with requireAAE or evaluateAction only a valid envelope bound to
       // this DID passes, and evaluateAction must be allowed by it.
       const mandate = await decideMandate(did, credential, mandateOptions);
@@ -75,8 +84,8 @@ export function honoVerify(options: VerifyOptions = {}) {
 
       return next();
     } catch {
-      // Fail closed when a score or an envelope is required, else continue
-      if (minScore > 0 || needsEnvelope(mandateOptions)) {
+      // Fail closed when a score, an envelope or a proof is required, else continue
+      if (minScore > 0 || needsEnvelope(mandateOptions) || checkProof) {
         return c.json({ error: 'agent_verification_unavailable' }, 503);
       }
       return next();

@@ -43,7 +43,8 @@ and inside its validity window, also when neither option is set.
 
 Neither path shows that the caller controls the request DID: `X-Agent-DID` is a claim. Who
 holds a copy of a credential can present it together with the DID it was issued to, as with
-an ID. An integrator who needs that proof has to authenticate the agent.
+an ID. An integrator who needs that proof sets `requireHolderProof`
+(`docs/invariants/holder-proof-per-request.md`).
 
 A presented credential cannot be revoked on its own, MolTrust keeps no record of it. It ends
 with its expiry, or when the DID is revoked, which the trust-score lookup reports.
