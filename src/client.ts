@@ -35,13 +35,74 @@ export function revocationInfo(data: Partial<TrustScoreResponse>): RevocationInf
   return data.revoked && typeof data.revoked === 'object' ? data.revoked : undefined;
 }
 
+/** An answer counts for this long: a revocation takes effect after at most 60 seconds. */
+export const SCORE_MAX_AGE_MS = 60_000;
+/** While the API answers 429 the last answer counts for this long: at most 5 minutes. */
+export const SCORE_MAX_AGE_LIMITED_MS = 5 * 60_000;
+const SCORE_TIMEOUT_MS = 10_000;
+/** Above the 300 DIDs that 60 calls a minute can bring in within 5 minutes. */
+const SCORES_KEPT = 1_000;
+
+/** askedAt is when the request was sent, so the answer is never older than it says. */
+interface ScoreAnswer {
+  askedAt: number;
+  data: TrustScoreResponse;
+}
+
+/** Shared by all middlewares of a process, because the API counts per IP address. */
+const scores = new Map<string, ScoreAnswer>();
+const scoresAsked = new Map<string, Promise<ScoreAnswer>>();
+
+/** The API answered 429, and no answer young enough is known for the DID. */
+export class RateLimitedError extends Error {}
+
+function isYounger(answer: ScoreAnswer, maxAge: number): boolean {
+  const age = Date.now() - answer.askedAt;
+  return age >= 0 && age < maxAge;
+}
+
+async function askForScore(key: string, did: string, apiBase: string): Promise<ScoreAnswer> {
+  const askedAt = Date.now();
+  const res = await fetch(`${apiBase}/skill/trust-score/${encodeURIComponent(did)}`, {
+    signal: AbortSignal.timeout(SCORE_TIMEOUT_MS),
+  });
+  if (res.status === 429) {
+    const known = scores.get(key);
+    if (known && isYounger(known, SCORE_MAX_AGE_LIMITED_MS)) return known;
+    throw new RateLimitedError('Trust score fetch failed: 429');
+  }
+  if (!res.ok) throw new Error(`Trust score fetch failed: ${res.status}`);
+  const answer = { askedAt, data: await res.json() as TrustScoreResponse };
+  scores.delete(key);
+  scores.set(key, answer);
+  // The oldest comes first.
+  if (scores.size > SCORES_KEPT) scores.delete(scores.keys().next().value!);
+  return answer;
+}
+
+/**
+ * The trust score of did: from the API, or from an earlier answer less than 60 seconds old.
+ * The API allows 60 calls a minute per IP address. While it answers 429, an earlier answer
+ * counts until it is 5 minutes old. Every other failure throws.
+ * Invariant: docs/invariants/score-cache-bounded.md
+ */
 export async function fetchTrustScore(
   did: string,
   apiBase = DEFAULT_API
 ): Promise<TrustScoreResponse> {
-  const res = await fetch(`${apiBase}/skill/trust-score/${encodeURIComponent(did)}`);
-  if (!res.ok) throw new Error(`Trust score fetch failed: ${res.status}`);
-  return res.json() as Promise<TrustScoreResponse>;
+  const key = `${apiBase} ${did}`;
+  let answer = scores.get(key);
+  if (!answer || !isYounger(answer, SCORE_MAX_AGE_MS)) {
+    // Requests that arrive together share one call.
+    let asked = scoresAsked.get(key);
+    if (!asked) {
+      asked = askForScore(key, did, apiBase).finally(() => scoresAsked.delete(key));
+      scoresAsked.set(key, asked);
+    }
+    answer = await asked;
+  }
+  // A copy, because the handler gets the flags and may change them.
+  return structuredClone(answer.data);
 }
 
 /** Reasons the API gives for refusing an envelope that are passed on as they are. */
