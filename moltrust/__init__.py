@@ -11,6 +11,7 @@ from moltrust.models import (
     ResolutionError,
 )
 from moltrust.resolver import MolTrustResolver, AsyncMolTrustResolver
+from moltrust.holder_proof import sign_request
 
 __version__ = "0.2.2"
 __all__ = [
@@ -29,4 +30,6 @@ __all__ = [
     # Resolver
     "MolTrustResolver",
     "AsyncMolTrustResolver",
+    # Holder proof
+    "sign_request",
 ]
