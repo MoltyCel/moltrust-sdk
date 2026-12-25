@@ -48,9 +48,11 @@ with httpx.Client() as client:
 ```
 
 Both sign the URL as `fetch` and `httpx` send it. A client that writes path or query
-differently on the way out breaks the signature, and the request is refused. After a key
-rotation, pass the new entry under `authentication` as `keyId` (`key_id` in Python). A
-redirected request needs a new proof for the new URL.
+differently on the way out breaks the signature, and the request is refused. The same happens
+when the server rewrites it on arrival, so percent-encode `^` and `\` in a path (`%5E`, `%5C`).
+
+After a key rotation, pass the new entry under `authentication` as `keyId` (`key_id` in
+Python). A redirected request needs a new proof for the new URL.
 
 ## What the agent sends
 
