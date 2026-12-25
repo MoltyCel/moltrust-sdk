@@ -225,12 +225,13 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
   });
 
   test('a proof replaces no other check', async () => {
-    const here = shop();
-    stub.scores[DID] = { did: DID, trust_score: 85, grade: 'REVOKED', withheld: false, flags: [] };
-    expect(await here(own())).toMatchObject({ next: false, body: { error: 'agent_revoked' } });
-    delete stub.scores[DID];
+    // Its own API, because the score of DID on the shared one is cached.
+    const api = await startStub();
+    api.scores[DID] = { did: DID, trust_score: 85, grade: 'REVOKED', withheld: false, flags: [] };
+    expect(await shop({ apiBase: api.apiBase })(own())).toMatchObject({ next: false, body: { error: 'agent_revoked' } });
+    await api.close();
     stub.creds['4711'] = { status: 200, body: { authorizationEnvelope: envelope(DID, ['data/read']) } };
-    expect(await here(own())).toMatchObject({ next: false, body: { error: 'agent_action_not_permitted' } });
+    expect(await shop()(own())).toMatchObject({ next: false, body: { error: 'agent_action_not_permitted' } });
   });
 
   test('without the option nothing changes: signatures are not read, no key is looked up', async () => {
