@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { VerifyOptions, AgentVerification } from './types';
-import { fetchTrustScore, isRevoked, revocationInfo } from './client';
+import { fetchTrustScore, isRevoked, RateLimitedError, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
@@ -125,8 +125,9 @@ export function verify(options: VerifyOptions = {}) {
       next();
 
     } catch (err) {
-      // API error: fail closed when a score, an envelope or a proof is required, else continue
-      if (minScore > 0 || needsEnvelope(mandateOptions) || checkProof) {
+      // API error: fail closed when a score, an envelope or a proof is required, else continue.
+      // A 429 without a known answer always refuses, or a revocation would not take effect in the stated time.
+      if (minScore > 0 || needsEnvelope(mandateOptions) || checkProof || err instanceof RateLimitedError) {
         res.status(503).json({
           error: 'agent_verification_unavailable',
           message: 'Could not verify agent trust score'
