@@ -146,11 +146,36 @@ app.post('/api/action', (req, res) => {
 
 ```typescript
 import { Hono } from 'hono';
-import { agentTrust } from '@moltrust/sdk/hono';
+import { AgentTrust } from '@moltrust/sdk';
 
 const app = new Hono();
-app.use('/secure/*', agentTrust({ minScore: 60 }));
+app.use('/secure/*', AgentTrust.honoMiddleware({ minScore: 60 }));
 ```
+
+The middleware keeps a trust score for 60 seconds, so a revocation takes effect after at most
+60 seconds, or 5 minutes while the API answers 429.
+
+### Proof of the DID
+
+`X-Agent-DID` is a claim: whoever has seen an agent's DID and credential can send a copy. With
+`requireHolderProof` the agent has to sign each request with the key of its DID.
+
+```typescript
+// The service. authority is the host agents call.
+app.use('/api/action', AgentTrust.middleware({ requireHolderProof: { authority: 'shop.example' } }));
+```
+
+```typescript
+// The agent. privateKey is the 32-byte Ed25519 seed of its DID, as bytes or hex.
+import { signRequest } from '@moltrust/sdk';
+
+const url = 'https://shop.example/api/action';
+const proof = await signRequest({ did, privateKey, method: 'POST', url });
+await fetch(url, { method: 'POST', headers: proof });
+```
+
+In Python: `sign_request` from `moltrust`, installed with `pip install "moltrust[holder-proof]"`.
+Format and limits: [docs/invariants/holder-proof-per-request.md](docs/invariants/holder-proof-per-request.md).
 
 ### Trust Flags
 
@@ -169,6 +194,7 @@ Informational anomaly signals — no score deduction:
 |---|---|
 | `X-Agent-DID` | Agent's MolTrust DID (primary) |
 | `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
+| `Signature-Input`, `Signature` | Used by `requireHolderProof`: signature over the request by the key of the DID (RFC 9421) |
 | `Authorization: Bearer did:...` | Fallback DID extraction |
 
 ---

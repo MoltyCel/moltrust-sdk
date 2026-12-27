@@ -8,7 +8,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## [Unreleased]
+## @moltrust/sdk [1.3.0] — 2026-12-27
+
+### Added
+- Option `requireHolderProof: { authority: 'shop.example' }` for the Express and Hono
+  middleware. The agent signs each request with the key of its DID, as an HTTP Message
+  Signature (RFC 9421) over method, host, path and query. The signature is accepted for this
+  host only, for 60 seconds, and once. Without it the middleware answers 403
+  `agent_proof_required` with a `reason`, or 503 when the key cannot be looked up. Without the
+  option `X-Agent-DID` remains a claim: a copied DID and credential get through.
+- `signRequest({ did, privateKey, method, url })` returns the headers an agent sends to such a
+  service.
+
+### Changed
+- The middleware keeps a trust score for 60 seconds per DID. A revocation takes effect after at
+  most 60 seconds. While the API answers 429 (more than 60 calls a minute from one IP address),
+  the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
+  5 minutes. `fetchTrustScore()` follows the same rules. `AgentTrust.verify()` keeps nothing.
+- **Changed behaviour without options:** If the API answers 429 and no answer younger than 5
+  minutes is known for the DID, the middleware answers 503 `agent_verification_unavailable`,
+  also when none of `minScore`, `requireAAE`, `evaluateAction` and `requireHolderProof` is set.
+  Such requests used to be passed on without `agentVerification`. Measured with 1.2.0 and 68
+  requests of one agent within a minute: the API refused 8, the middleware answered 5 of those
+  with 503 and passed 3 on.
+
+### Notes
+- `requireHolderProof` does not cover the request body. Used signatures are remembered in
+  memory: with several processes the same request can get through once in each of them within
+  its 60 seconds. A request that names no DID passes as before, without `agentVerification`.
+- `requireHolderProof` and `signRequest` need Ed25519 in WebCrypto: Node 20 or later.
+- Format, rules and limits: `docs/invariants/holder-proof-per-request.md` and
+  `docs/invariants/score-cache-bounded.md`.
+
+## [0.3.0] — 2026-12-27
+
+### Added
+- `sign_request(did=, private_key=, method=, url=)` returns the headers that prove the agent's
+  DID to a service that uses `requireHolderProof` of `@moltrust/sdk` 1.3.0. It needs
+  `cryptography`: `pip install "moltrust[holder-proof]"`.
 
 ### Fixed
 - `MolTrust.resolve()` and `AsyncMolTrust.resolve()` returned a DID document whose `id`
