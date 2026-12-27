@@ -106,6 +106,9 @@ question mark, and a lone `?` when there is none.
   in each of them within its 60 seconds.
 - A proxy that rewrites the path or the query breaks the signature. Such a request is refused.
 - The middleware reads the DID document over TLS from `apiBase` and trusts the answer.
+- The API answers 30 lookups of a DID document a minute per IP address. The middleware keeps
+  the keys of an agent for 60 seconds. A service with more than 30 different agents a minute
+  answers some of them with 503 until the minute is over.
 
 ## Why
 

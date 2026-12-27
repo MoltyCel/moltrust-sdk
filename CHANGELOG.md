@@ -36,6 +36,9 @@ Version headings without a package name refer to the Python package `moltrust`
 - `requireHolderProof` does not cover the request body. Used signatures are remembered in
   memory: with several processes the same request can get through once in each of them within
   its 60 seconds. A request that names no DID passes as before, without `agentVerification`.
+- With `requireHolderProof` the middleware reads the DID document of an agent once a minute. The
+  API answers 30 of these lookups a minute per IP address, so above 30 different agents a minute
+  the rest get 503 until the minute is over.
 - `requireHolderProof` and `signRequest` need Ed25519 in WebCrypto: Node 20 or later.
 - Format, rules and limits: `docs/invariants/holder-proof-per-request.md` and
   `docs/invariants/score-cache-bounded.md`.
