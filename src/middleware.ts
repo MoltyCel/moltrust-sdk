@@ -3,6 +3,7 @@ import type { VerifyOptions, AgentVerification } from './types';
 import { fetchTrustScore, isRevoked, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
+import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
 
 export function verify(options: VerifyOptions = {}) {
   const {
@@ -14,8 +15,10 @@ export function verify(options: VerifyOptions = {}) {
     evaluateJurisdiction,
     apiBase = 'https://api.moltrust.ch',
     issuerDidUrl,
+    requireHolderProof,
   } = options;
   const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase, issuerDidUrl };
+  const checkProof = requireHolderProof === undefined ? undefined : holderProofCheck(requireHolderProof, apiBase);
 
   return async function agentTrustMiddleware(
     req: Request,
@@ -80,6 +83,13 @@ export function verify(options: VerifyOptions = {}) {
         }
       }
 
+      // 3c. With requireHolderProof the caller must have signed this request with the key of the DID
+      const refusal = await checkProof?.(did, { method: req.method, url: req.originalUrl, headers: req.headers });
+      if (refusal) {
+        res.status(403).json({ error: 'agent_proof_required', did, reason: refusal, message: PROOF_MESSAGE });
+        return;
+      }
+
       // 4./5. Envelope: with requireAAE or evaluateAction only a valid envelope bound
       // to this DID passes, and evaluateAction must be allowed by it.
       const mandate = await decideMandate(did, credential, mandateOptions);
@@ -115,8 +125,8 @@ export function verify(options: VerifyOptions = {}) {
       next();
 
     } catch (err) {
-      // API error: fail closed when a score or an envelope is required, else continue
-      if (minScore > 0 || needsEnvelope(mandateOptions)) {
+      // API error: fail closed when a score, an envelope or a proof is required, else continue
+      if (minScore > 0 || needsEnvelope(mandateOptions) || checkProof) {
         res.status(503).json({
           error: 'agent_verification_unavailable',
           message: 'Could not verify agent trust score'

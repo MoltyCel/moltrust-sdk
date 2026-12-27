@@ -1,0 +1,85 @@
+# Invariant: holder-proof-per-request
+
+Test: `src/invariants/holder-proof-per-request.test.ts` (runs in CI, job `jest`).
+
+## Statement
+
+When an integrator configures `requireHolderProof: { authority }` on the Express or Hono
+middleware, a request that names a DID reaches the handler only if it carries a signature by
+the key in force of that DID, made for this method, this host, this path and this query, no
+more than 60 seconds ago, and not seen before by this middleware. Every other outcome
+refuses: 403 `agent_proof_required` with a `reason`, or 503 when the key or the trust score
+cannot be looked up. No other option changes this.
+
+Without the option nothing changes. `X-Agent-DID` is then a claim, and a copied DID and
+credential get through.
+
+A request that names no DID passes as before, without `agentVerification`. A handler that is
+for agents only has to check that `agentVerification` is set.
+
+## What the agent sends
+
+An HTTP Message Signature (RFC 9421), Ed25519, with the key registered for its DID:
+
+```
+POST /buy HTTP/1.1
+Host: shop.example
+X-Agent-DID: did:moltrust:0123456789abcdef
+X-Agent-Credential: ...
+Signature-Input: sig1=("@method" "@authority" "@path" "@query");created=1798118400;nonce="5f0c1e6a-7b1d";keyid="did:moltrust:0123456789abcdef#key-1";alg="ed25519"
+Signature: sig1=:<base64 signature over the lines below>:
+```
+
+```
+"@method": POST
+"@authority": shop.example
+"@path": /buy
+"@query": ?
+"@signature-params": ("@method" "@authority" "@path" "@query");created=1798118400;nonce="5f0c1e6a-7b1d";keyid="did:moltrust:0123456789abcdef#key-1";alg="ed25519"
+```
+
+The lines are joined with a line feed, without one at the end. `@query` is the query with its
+question mark, and a lone `?` when there is none.
+
+- One signature. The four components, in any order, and no others.
+- `created`, `nonce` (8 to 128 printable characters), `keyid` and `alg` are required.
+  `expires` and `tag` are allowed, nothing else is.
+- `keyid` is the entry under `authentication` in the DID document,
+  `GET https://api.moltrust.ch/identity/resolve/<did>`.
+
+## Rules
+
+1. The host comes from the configuration, never from the request. A shop that compared with
+   the `Host` header would accept a proof made for another shop together with that shop's name.
+   A missing or malformed `authority` throws when the middleware is created.
+2. Only the key under `authentication` counts. A key retired by a rotation is refused, at the
+   latest 60 seconds after the rotation, because keys are kept that long.
+3. The nonce is marked as used last, after the signature has verified, and without a gap
+   between the check and the mark.
+4. A signature made for `api.moltrust.ch` is refused here and the other way round: that
+   service covers other components.
+5. The proof replaces no other check. A revoked DID, a low score and a missing mandate refuse
+   as before.
+
+## Limits
+
+- The request body is not covered, the middleware does not see it. Whoever can change the
+  request on its way can change the body.
+- Used nonces are kept in memory. With several processes the same request can get through once
+  in each of them within its 60 seconds.
+- A proxy that rewrites the path or the query breaks the signature. Such a request is refused.
+- The middleware reads the DID document over TLS from `apiBase` and trusts the answer.
+
+## Why
+
+`X-Agent-DID` and `X-Agent-Credential` can both be copied. Every shop an agent calls receives
+them, and could use them at the next shop. `requireAAE` and `evaluateAction` check that the
+credential was issued to the DID, which a copy satisfies.
+
+`GET /vc/challenge` and `POST /vc/verify-binding` are not used for this. The agent signs the bare
+nonce there, which names neither the shop nor the request, so a shop can pass the signature on.
+
+## When this test fails
+
+Do not relax the check. An agent that cannot send a proof belongs on a route without the
+option.

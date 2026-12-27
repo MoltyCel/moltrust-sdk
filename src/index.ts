@@ -4,6 +4,7 @@ export { honoVerify } from './hono';
 export { fetchTrustScore } from './client';
 export type { TrustScoreResponse } from './client';
 export type {
+  HolderProofOptions,
   RevocationInfo,
   VerifyOptions,
   StandaloneVerifyOptions,

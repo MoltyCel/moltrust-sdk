@@ -1,7 +1,8 @@
 import type { AAE, EvaluationResult } from '@moltrust/aae';
 import type { RevocationInfo } from './client';
+import type { HolderProofOptions } from './holder-proof';
 
-export type { RevocationInfo };
+export type { HolderProofOptions, RevocationInfo };
 
 export interface AgentVerification {
   did: string;
@@ -51,6 +52,12 @@ export interface VerifyOptions {
   onUnauthorized?: (reason: string) => void; // custom handler
   apiBase?: string;            // MolTrust API base URL, default: https://api.moltrust.ch
   issuerDidUrl?: string;       // DID document with the keys for presented credentials, default: https://moltrust.ch/.well-known/did.json
+  /**
+   * An agent must sign each request with the key of the DID it names (RFC 9421, see
+   * src/holder-proof.ts). Without this option X-Agent-DID is a claim: a copied DID and
+   * credential get through. A request that names no DID still passes, without agentVerification.
+   */
+  requireHolderProof?: HolderProofOptions;
 }
 
 /** Options for AgentTrust.register() */
