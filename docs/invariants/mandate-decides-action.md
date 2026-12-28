@@ -36,10 +36,29 @@ and inside its validity window, also when neither option is set.
 4. Presented credential. `X-Agent-Credential` with a dot in it is a credential, not an ID.
    Its envelope counts only if the JWS verifies with a `moltguard-key-*` that
    `did:web:moltrust.ch` lists under `assertionMethod`, the issuer is MolTrust, the type is
-   one of the five in `src/presented.ts`, the subject is the request DID and the credential
+   marked "yes" in the table below, the subject is the request DID and the credential
    has not expired. The envelope then goes through the same checks as one from the lookup.
    The credential is sent to no API and is not put into `agentVerification.credentialId`.
    An unreachable DID document refuses.
+5. Types. A credential is a mandate of its subject only if the subject is not merely named by
+   the caller: it proved its DID before MolTrust signed, or MolTrust created the DID for the
+   caller in the first place. The signature of MolTrust does not tell the two apart, the type
+   does. The list `TYPES` in `src/presented.ts` holds exactly the types marked "yes", and the
+   test compares the two.
+
+| type | signed at (MoltGuard) | subject | mandate |
+|---|---|---|---|
+| `BuyerAgentCredential` | `POST /vc/buyer-agent/issue` | holder proof | yes |
+| `TravelAgentCredential` | `POST /vc/travel-agent/issue` | holder proof | yes |
+| `PredictionTrackCredential` | `POST /vc/prediction/issue` | holder proof | yes |
+| `ProductProvenanceCredential` | `POST /salesguard/product/register` | new DID | yes |
+| `VerifiedSkillCredential` | `POST /vc/skill/issue` | holder proof | no, it goes by its ID |
+| `AuthorizedResellerCredential` | `POST /salesguard/reseller/authorize` | named by the caller | no |
+| `AgentTrustCredential` | `POST /api/credential/issue` | named by the caller | no |
+
+The subject column follows moltguard `docs/invariants/holder-binding-before-signing.md`:
+"holder proof" is a route marked `binding` there. A new type needs a row here, and a "yes"
+only after its route is one of those.
 
 Neither path shows that the caller controls the request DID: `X-Agent-DID` is a claim. Who
 holds a copy of a credential can present it together with the DID it was issued to, as with
@@ -69,6 +88,11 @@ the test did not show it; rule 3 does.
 
 Buyer agent, travel agent, prediction and SalesGuard credentials are signed and not stored,
 so 1.1.4 still refused their holders. Rule 4 lets them through on the signature.
+
+1.2.0 took all five of them. An `AuthorizedResellerCredential` is a brand's statement about a
+reseller it names, and the reseller has no part in it. Read as the reseller's own mandate, it
+gave an agent an authorization it had never asked for (external report, 2026-12-28). Rule 5
+ties the list to who stands behind the subject.
 
 ## When this test fails
 
