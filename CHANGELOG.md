@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk [1.2.1] — 2026-12-28
+
+### Fixed
+- An `AuthorizedResellerCredential` no longer counts as a mandate. 1.2.0 accepted one in
+  `X-Agent-Credential` with `requireAAE` and `evaluateAction`, although it is a brand's
+  statement about a reseller it names and the named agent has no part in it. It now answers
+  403 `agent_aae_required` with reason `credential_unverifiable`. Buyer agent, travel agent,
+  prediction and SalesGuard product credentials work as before. If you use one of the two
+  options with 1.2.0, please update.
+
 ## @moltrust/sdk [1.2.0] — 2026-12-24
 
 ### Added
