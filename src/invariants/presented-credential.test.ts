@@ -1,8 +1,11 @@
 // Invariant: mandate-decides-action, rule 4 (docs/invariants/mandate-decides-action.md).
-// MolTrust signs buyer agent, travel agent, prediction and SalesGuard credentials and does
-// not store them. The agent sends the credential itself; the signature decides.
+// MolTrust signs buyer agent, travel agent, prediction and SalesGuard product credentials
+// and does not store them. The agent sends the credential itself; the signature decides,
+// for the types whose subject is not merely named by whoever asked for the credential.
 // Runs against a local HTTP stub, no external network.
 import { generateKeyPairSync } from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
 import {
@@ -21,12 +24,27 @@ const PATHS: Array<[string, (holder: string) => unknown]> = [
   ['travel agent', (h) => claims('TravelAgentCredential', h, mandate(h))],
   ['prediction', (h) => predictionClaims(h, mandate(h))],
   ['SalesGuard product', (h) => claims('ProductProvenanceCredential', h, mandate(h))],
-  ['SalesGuard reseller', (h) => claims('AuthorizedResellerCredential', h, mandate(h))],
 ];
 const ADAPTERS: Array<[string, (o: any) => any, typeof runExpress]> = [
   ['express', expressVerify, runExpress],
   ['hono', honoVerify, runHono],
 ];
+
+/** The table in the invariant: every credential type MoltGuard signs about a DID. */
+const doc = fs.readFileSync(path.join(__dirname, '../../docs/invariants/mandate-decides-action.md'), 'utf8');
+const SIGNED = [...doc.matchAll(/^\| `(\w+Credential)` \| `POST [^`]+` \| ([^|]+) \| (yes|no)\b[^|]*\|$/gm)]
+  .map(([, type, subject, mandate]) => ({ type, subject, mandate: mandate === 'yes' }));
+
+test('a type counts as a mandate only if its subject is not just named by the caller', () => {
+  expect(SIGNED.length).toBe(doc.split('\n').filter((l) => l.startsWith('| `')).length);
+  expect(SIGNED.filter((r) => !['holder proof', 'new DID', 'named by the caller'].includes(r.subject))).toEqual([]);
+  expect(SIGNED.filter((r) => r.mandate && r.subject === 'named by the caller')).toEqual([]);
+  // The list in the source is the table, so a new type needs a row that says who its subject is.
+  const source = fs.readFileSync(path.join(__dirname, '../presented.ts'), 'utf8');
+  const list = /const TYPES = \[([^\]]*)\]/.exec(source)![1];
+  expect([...list.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort())
+    .toEqual(SIGNED.filter((r) => r.mandate).map((r) => r.type).sort());
+});
 
 let stub: Stub;
 beforeEach(async () => { stub = await startStub(); });
@@ -55,6 +73,19 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
   test.each(PATHS)('%s: presented by another agent -> holder_mismatch', async (_label, payload) => {
     const out = await ask(jws(payload(OTHER)));
     expect(out).toMatchObject({ next: false, status: 403, body: { error: 'agent_aae_required', reason: 'holder_mismatch' } });
+  });
+
+  test.each(SIGNED)('$type counts as a mandate: $mandate', async ({ type, mandate: counts }) => {
+    const payloads = [claims(type, DID, mandate()), { ...predictionClaims(DID, mandate()), type: ['VerifiableCredential', type] }];
+    for (const payload of payloads) {
+      for (const opts of [act, { requireAAE: true }]) {
+        const out = await ask(jws(payload), opts);
+        if (counts) expect(out.next).toBe(true);
+        else expect(out).toMatchObject({ next: false, status: 403, body: { error: 'agent_aae_required', reason: 'credential_unverifiable' } });
+      }
+      // Without either option the request passes as before, and nothing is attached.
+      if (!counts) expect((await ask(jws(payload), {})).verification.aae).toBeUndefined();
+    }
   });
 
   test('an action the mandate does not cover -> agent_action_not_permitted', async () => {
