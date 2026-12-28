@@ -1,8 +1,8 @@
 // Credentials the agent presents itself, as the compact JWS MolTrust signed.
 // Invariant: docs/invariants/mandate-decides-action.md, rule 4.
 //
-// MolTrust signs buyer agent, travel agent, prediction and SalesGuard credentials and
-// does not store them, so there is nothing to look up. The signature carries the proof
+// MolTrust signs buyer agent, travel agent, prediction and SalesGuard product credentials
+// and does not store them, so there is nothing to look up. The signature carries the proof
 // instead. WebCrypto and no node: import, because the Hono adapter also runs on edge
 // runtimes.
 import type { LookupRefusal } from './client';
@@ -15,14 +15,15 @@ const CREDENTIAL_KEY = /^did:web:moltrust\.ch#moltguard-key-[0-9]+$/;
 
 /**
  * The same key signs attestations, proofs and data feeds. Only these credential types
- * are read as a mandate. A VerifiedSkillCredential is stored and goes by its ID.
+ * are read as a mandate. A VerifiedSkillCredential is stored and goes by its ID. An
+ * AuthorizedResellerCredential is a brand's statement about a DID it names, not a mandate
+ * of that DID (rule 5 of the invariant, which has a row for every type).
  */
 const TYPES = [
   'BuyerAgentCredential',
   'TravelAgentCredential',
   'PredictionTrackCredential',
   'ProductProvenanceCredential',
-  'AuthorizedResellerCredential',
 ];
 
 const COMPACT_JWS = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
