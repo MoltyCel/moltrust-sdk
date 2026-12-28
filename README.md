@@ -193,7 +193,7 @@ Informational anomaly signals — no score deduction:
 | Header | Purpose |
 |---|---|
 | `X-Agent-DID` | Agent's MolTrust DID (primary) |
-| `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
+| `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard product credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
 | `Signature-Input`, `Signature` | Used by `requireHolderProof`: signature over the request by the key of the DID (RFC 9421) |
 | `Authorization: Bearer did:...` | Fallback DID extraction |
 

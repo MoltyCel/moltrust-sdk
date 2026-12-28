@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## @moltrust/sdk [1.3.0] — 2026-12-27
+## @moltrust/sdk [1.3.0] — 2026-12-28
 
 ### Added
 - Option `requireHolderProof: { authority: 'shop.example' }` for the Express and Hono
@@ -32,6 +32,14 @@ Version headings without a package name refer to the Python package `moltrust`
   requests of one agent within a minute: the API refused 8, the middleware answered 5 of those
   with 503 and passed 3 on.
 
+### Fixed
+- An `AuthorizedResellerCredential` no longer counts as a mandate. 1.2.0 accepted one in
+  `X-Agent-Credential` with `requireAAE` and `evaluateAction`, although it is a brand's
+  statement about a reseller it names and the named agent has no part in it. It now answers
+  403 `agent_aae_required` with reason `credential_unverifiable`. Buyer agent, travel agent,
+  prediction and SalesGuard product credentials work as before. If you use one of the two
+  options with 1.2.0, please update.
+
 ### Notes
 - `requireHolderProof` does not cover the request body. Used signatures are remembered in
   memory: with several processes the same request can get through once in each of them within
@@ -43,7 +51,7 @@ Version headings without a package name refer to the Python package `moltrust`
 - Format, rules and limits: `docs/invariants/holder-proof-per-request.md` and
   `docs/invariants/score-cache-bounded.md`.
 
-## [0.3.0] — 2026-12-27
+## [0.3.0] — 2026-12-28
 
 ### Added
 - `sign_request(did=, private_key=, method=, url=)` returns the headers that prove the agent's
