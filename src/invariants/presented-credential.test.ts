@@ -152,6 +152,20 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     expect(await ask(ok)).toMatchObject({ next: false, status: 403, body: { error: 'agent_revoked' } });
   });
 
+  test('requests that arrive together fetch the DID document once', async () => {
+    const together = () => Promise.all(Array.from({ length: 20 }, () => ask(ok)));
+    const document = stub.didDocument;
+    stub.didDocument = null;
+    for (const out of await together()) {
+      expect(out).toMatchObject({ next: false, status: 403, body: { reason: 'lookup_failed' } });
+    }
+    expect(stub.didDocumentRequests).toBe(1);
+    // The failure is not kept.
+    stub.didDocument = document;
+    for (const out of await together()) expect(out.next).toBe(true);
+    expect(stub.didDocumentRequests).toBe(2);
+  });
+
   test('the keys are fetched once, and again for a new key', async () => {
     const at = Date.now();
     const next = generateKeyPairSync('ed25519');
