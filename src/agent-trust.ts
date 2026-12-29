@@ -1,4 +1,4 @@
-import { isRevoked, revocationInfo } from './client';
+import { isRevoked, readScoreAnswer, revocationInfo, type TrustScoreResponse } from './client';
 import { verify as expressMiddleware } from './middleware';
 import { honoVerify } from './hono';
 import type {
@@ -51,14 +51,14 @@ export class AgentTrust {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeout);
 
-      let data;
+      let data: TrustScoreResponse;
       try {
         const res = await fetch(
           `${apiBase}/skill/trust-score/${encodeURIComponent(did)}`,
           { signal: controller.signal },
         );
         if (!res.ok) throw new Error(`API ${res.status}`);
-        data = await res.json() as any;
+        data = readScoreAnswer(await res.json(), did);
       } finally {
         clearTimeout(timer);
       }
