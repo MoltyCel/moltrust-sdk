@@ -35,6 +35,8 @@ const KEYS_TIMEOUT_MS = 5_000;
 
 type Keys = Map<string, { kty: string; crv: string; x: string }>;
 const cache = new Map<string, { at: number; keys: Keys }>();
+/** Requests that arrive together share one load of the document. */
+const loading = new Map<string, Promise<Keys>>();
 
 export type PresentedRefusal = LookupRefusal | 'credential_unverifiable' | 'no_envelope';
 export type PresentedAnswer = { envelope: unknown } | { refused: PresentedRefusal };
@@ -82,9 +84,15 @@ async function findKey(kid: string, url: string) {
   if (cached && age < KEYS_MAX_AGE_MS && (cached.keys.has(kid) || age < KEYS_MIN_AGE_MS)) {
     return cached.keys.get(kid);
   }
-  const keys = await loadKeys(url);
-  cache.set(url, { at: Date.now(), keys });
-  return keys.get(kid);
+  let load = loading.get(url);
+  if (!load) {
+    load = loadKeys(url).then((keys) => {
+      cache.set(url, { at: Date.now(), keys });
+      return keys;
+    }).finally(() => loading.delete(url));
+    loading.set(url, load);
+  }
+  return (await load).get(kid);
 }
 
 /** The signed content in one form: prediction signs the W3C credential, the others JWT claims. */

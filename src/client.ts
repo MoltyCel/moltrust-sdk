@@ -35,6 +35,25 @@ export function revocationInfo(data: Partial<TrustScoreResponse>): RevocationInf
   return data.revoked && typeof data.revoked === 'object' ? data.revoked : undefined;
 }
 
+/**
+ * The API's answer if it can decide about did: it names did and carries a score from 0 to
+ * 100, or null and `withheld`, and a list of flags. Throws otherwise, which counts as a failed
+ * lookup. A revocation counts in any answer, also in one that is broken otherwise.
+ * Invariant: docs/invariants/score-answer-checked.md
+ */
+export function readScoreAnswer(answer: unknown, did: string): TrustScoreResponse {
+  const data = answer as TrustScoreResponse | null;
+  if (data && isRevoked(data)) return data;
+  const score: unknown = data?.trust_score;
+  const hasScore = typeof score === 'number' && score >= 0 && score <= 100;
+  const isWithheld = score === null && data?.withheld === true;
+  if (data?.did !== did || !(hasScore || isWithheld)
+    || !Array.isArray(data.flags) || !data.flags.every((f) => typeof f === 'string')) {
+    throw new Error('Trust score answer not usable');
+  }
+  return data;
+}
+
 /** An answer counts for this long: a revocation takes effect after at most 60 seconds. */
 export const SCORE_MAX_AGE_MS = 60_000;
 /** While the API answers 429 the last answer counts for this long: at most 5 minutes. */
@@ -72,7 +91,7 @@ async function askForScore(key: string, did: string, apiBase: string): Promise<S
     throw new RateLimitedError('Trust score fetch failed: 429');
   }
   if (!res.ok) throw new Error(`Trust score fetch failed: ${res.status}`);
-  const answer = { askedAt, data: await res.json() as TrustScoreResponse };
+  const answer = { askedAt, data: readScoreAnswer(await res.json(), did) };
   scores.delete(key);
   scores.set(key, answer);
   // The oldest comes first.
@@ -83,7 +102,7 @@ async function askForScore(key: string, did: string, apiBase: string): Promise<S
 /**
  * The trust score of did: from the API, or from an earlier answer less than 60 seconds old.
  * The API allows 60 calls a minute per IP address. While it answers 429, an earlier answer
- * counts until it is 5 minutes old. Every other failure throws.
+ * counts until it is 5 minutes old. Every other failure throws, an unusable answer included.
  * Invariant: docs/invariants/score-cache-bounded.md
  */
 export async function fetchTrustScore(
