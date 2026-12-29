@@ -32,7 +32,7 @@ and inside its validity window, also when neither option is set.
    credential lookup goes to `GET /guard/vc/aae/envelope` with both `credentialId` and
    `did`. The API answers there only for the DID the credential was issued to
    (moltguard `docs/invariants/envelope-lookup-bound.md`). The adapters still check the
-   binding themselves.
+   binding themselves. An API that does not answer within 10 seconds refuses.
 4. Presented credential. `X-Agent-Credential` with a dot in it is a credential, not an ID.
    Its envelope counts only if the JWS verifies with a `moltguard-key-*` that
    `did:web:moltrust.ch` lists under `assertionMethod`, the issuer is MolTrust, the type is

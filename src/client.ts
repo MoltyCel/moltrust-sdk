@@ -58,7 +58,7 @@ export function readScoreAnswer(answer: unknown, did: string): TrustScoreRespons
 export const SCORE_MAX_AGE_MS = 60_000;
 /** While the API answers 429 the last answer counts for this long: at most 5 minutes. */
 export const SCORE_MAX_AGE_LIMITED_MS = 5 * 60_000;
-const SCORE_TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 10_000;
 /** Above the 300 DIDs that 60 calls a minute can bring in within 5 minutes. */
 const SCORES_KEPT = 1_000;
 
@@ -83,7 +83,7 @@ function isYounger(answer: ScoreAnswer, maxAge: number): boolean {
 async function askForScore(key: string, did: string, apiBase: string): Promise<ScoreAnswer> {
   const askedAt = Date.now();
   const res = await fetch(`${apiBase}/skill/trust-score/${encodeURIComponent(did)}`, {
-    signal: AbortSignal.timeout(SCORE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (res.status === 429) {
     const known = scores.get(key);
@@ -152,7 +152,9 @@ export async function fetchCredentialAAE(
 ): Promise<EnvelopeAnswer> {
   try {
     const query = `credentialId=${encodeURIComponent(credentialId)}&did=${encodeURIComponent(did)}`;
-    const res = await fetch(`${apiBase}/guard/vc/aae/envelope?${query}`);
+    const res = await fetch(`${apiBase}/guard/vc/aae/envelope?${query}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
     const data = await res.json() as Record<string, unknown> | null;
     if (!res.ok) {
       const refused = REFUSALS.find((r) => r === data?.error);
