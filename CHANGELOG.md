@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## @moltrust/sdk [1.3.0] — 2026-12-28
+## @moltrust/sdk [1.3.0] — 2026-12-30
 
 ### Added
 - Option `requireHolderProof: { authority: 'shop.example' }` for the Express and Hono
@@ -24,21 +24,31 @@ Version headings without a package name refer to the Python package `moltrust`
 - The middleware keeps a trust score for 60 seconds per DID. A revocation takes effect after at
   most 60 seconds. While the API answers 429 (more than 60 calls a minute from one IP address),
   the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
-  5 minutes. `fetchTrustScore()` follows the same rules. `AgentTrust.verify()` keeps nothing.
+  5 minutes. While the API fails in any other way (no connection, HTTP 500), the middleware does
+  not learn of a revocation. As before, it then answers 503 only if `minScore`, `requireAAE`,
+  `evaluateAction` or `requireHolderProof` is set, and otherwise passes the request on without
+  `agentVerification`. `fetchTrustScore()` follows the same rules. `AgentTrust.verify()` keeps
+  nothing.
 - **Changed behaviour without options:** If the API answers 429 and no answer younger than 5
   minutes is known for the DID, the middleware answers 503 `agent_verification_unavailable`,
   also when none of `minScore`, `requireAAE`, `evaluateAction` and `requireHolderProof` is set.
   Such requests used to be passed on without `agentVerification`. Measured with 1.2.0 and 68
   requests of one agent within a minute: the API refused 8, the middleware answered 5 of those
   with 503 and passed 3 on.
+- `package.json` names the versions of `hono` (4 or later) and Node (20 or later) it works with.
+  The entry for `fastify` is gone, there is no Fastify adapter.
 
 ### Fixed
-- An `AuthorizedResellerCredential` no longer counts as a mandate. 1.2.0 accepted one in
-  `X-Agent-Credential` with `requireAAE` and `evaluateAction`, although it is a brand's
-  statement about a reseller it names and the named agent has no part in it. It now answers
-  403 `agent_aae_required` with reason `credential_unverifiable`. Buyer agent, travel agent,
-  prediction and SalesGuard product credentials work as before. If you use one of the two
-  options with 1.2.0, please update.
+- An answer of the trust score API that lacks the score no longer verifies an agent. With HTTP
+  200 and no `trust_score`, `minScore` let the agent through and `agentVerification.verified`
+  was `true`; without `flags`, `blockFlags` found nothing to block. An answer now counts only if
+  it names the DID asked for and carries a score from 0 to 100, or `null` with
+  `withheld: true`, and a list of flags. Anything else counts as a failed lookup.
+  `AgentTrust.verify()` then returns `verified: false`. We know of no such answer from
+  api.moltrust.ch.
+- The lookup of a credential by its ID gives up after 10 seconds and refuses. It had no limit.
+- Requests that arrive together with a presented credential load the DID document of MolTrust
+  once. Each of them used to load it.
 
 ### Notes
 - `requireHolderProof` does not cover the request body. Used signatures are remembered in
@@ -48,20 +58,35 @@ Version headings without a package name refer to the Python package `moltrust`
   API answers 30 of these lookups a minute per IP address, so above 30 different agents a minute
   the rest get 503 until the minute is over.
 - `requireHolderProof` and `signRequest` need Ed25519 in WebCrypto: Node 20 or later.
-- Format, rules and limits: `docs/invariants/holder-proof-per-request.md` and
-  `docs/invariants/score-cache-bounded.md`.
+- Format, rules and limits: `docs/invariants/holder-proof-per-request.md`,
+  `docs/invariants/score-cache-bounded.md` and `docs/invariants/score-answer-checked.md`.
 
-## [0.3.0] — 2026-12-28
+## [0.3.0] — 2026-12-30
 
 ### Added
 - `sign_request(did=, private_key=, method=, url=)` returns the headers that prove the agent's
   DID to a service that uses `requireHolderProof` of `@moltrust/sdk` 1.3.0. It needs
   `cryptography`: `pip install "moltrust[holder-proof]"`.
 
+### Changed
+- Requires Python 3.10. Python 3.9 has been out of support since October 2025; `pip` keeps
+  0.2.2 there.
+
 ### Fixed
 - `MolTrust.resolve()` and `AsyncMolTrust.resolve()` returned a DID document whose `id`
   differed from the requested DID. They now raise `ResolutionError("didNotResolved")`, as
   the two resolver classes have since 0.2.2.
+
+## @moltrust/sdk [1.2.1] — 2026-12-28
+
+### Fixed
+- An `AuthorizedResellerCredential` no longer counts as a mandate. 1.2.0 accepted one in
+  `X-Agent-Credential` with `requireAAE` and `evaluateAction`, although it is a brand's
+  statement about a reseller it names and the named agent has no part in it. It now answers
+  403 `agent_aae_required` with reason `credential_unverifiable`, or `lookup_failed`
+  while the DID document of MolTrust cannot be loaded. Buyer agent, travel agent, prediction
+  and SalesGuard product credentials work as before. If you use one of the two options with
+  1.2.0, please update.
 
 ## @moltrust/sdk [1.2.0] — 2026-12-24
 

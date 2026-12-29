@@ -58,7 +58,7 @@ harness = SomeHarness(resolver=MolTrustResolver())
 | Method                | Status | Notes |
 |-----------------------|--------|-------|
 | `did:moltrust:*`      | ✅ Native | Including bridge-resolved `did:moltrust:ext_*` |
-| `did:web:*`           | ✅ Native | Resolved via the MolTrust API or directly per W3C spec |
+| `did:web:*`           | ✅ Native | Resolved via the MolTrust API |
 | `did:agentnexus:*`    | 🔜 Roadmap | Bridge-resolution path planned |
 | `did:meeet:*`         | 🔜 Roadmap | Bridge-resolution path planned |
 | `did:key:*`           | ❌ Out of scope | Use a `did:key` resolver such as `didkit-py` |
@@ -119,8 +119,8 @@ if (!result.verified) throw new Error(result.reason);
 }
 ```
 
-A revoked DID (a `revoked` field, grade `REVOKED`, or a `revoked` flag) is
-always refused, independent of `minScore` and `blockFlags`. A withheld score
+A DID the API reports as revoked (a `revoked` field, grade `REVOKED`, or a `revoked`
+flag) is refused, independent of `minScore` and `blockFlags`. A withheld score
 (fewer than 3 endorsers) is refused only when `minScore` is above 0; with the
 default `minScore: 0` it is let through with `withheld: true` and
 `trustScore: 0`. The Express and Hono middleware answer refusals with 403
@@ -152,8 +152,14 @@ const app = new Hono();
 app.use('/secure/*', AgentTrust.honoMiddleware({ minScore: 60 }));
 ```
 
-The middleware keeps a trust score for 60 seconds, so a revocation takes effect after at most
-60 seconds, or 5 minutes while the API answers 429.
+The middleware keeps a trust score for 60 seconds. While the API answers, a revocation takes
+effect after at most 60 seconds, and after at most 5 minutes while it answers 429.
+
+If the API cannot be reached or fails in another way, the middleware does not learn of a
+revocation. With `minScore`, `requireAAE`, `evaluateAction` or `requireHolderProof` it then
+answers 503. Without any of them, also with `blockFlags` alone, the request goes on without
+`agentVerification`, like a request that names no DID. Set one of the four options, or check
+`req.agentVerification?.verified` (Hono: `c.get('agentVerification')?.verified`) in the handler.
 
 ### Proof of the DID
 
@@ -175,6 +181,9 @@ await fetch(url, { method: 'POST', headers: proof });
 ```
 
 In Python: `sign_request` from `moltrust`, installed with `pip install "moltrust[holder-proof]"`.
+
+A signature is good for 60 seconds, and once per middleware: used ones are remembered in memory,
+so with several processes the same request can get through once in each of them.
 Format and limits: [docs/invariants/holder-proof-per-request.md](docs/invariants/holder-proof-per-request.md).
 
 ### Trust Flags
