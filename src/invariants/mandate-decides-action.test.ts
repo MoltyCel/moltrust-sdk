@@ -13,7 +13,10 @@
 // adapters call it and neither calls evaluate() or fetchCredentialAAE() itself, so a
 // fix in one adapter cannot miss the other.
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
+import type { AddressInfo } from 'net';
+import { fetchCredentialAAE } from '../client';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
 import { startStub, envelope, jws, claims, runExpress, runHono, ACTION, LOOKUP_PATH, type Stub, type Outcome } from '../testing/stub';
@@ -125,6 +128,25 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
   );
   // 800 requests one after another; on a busy machine that exceeds the 5 s default.
 }, 60_000);
+
+test('an API that never answers the lookup refuses after 10 seconds', async () => {
+  const silent = http.createServer(() => {});
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(20));
+  try {
+    const apiBase = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    // Without a time limit the server hangs up, so that the test run ends as well.
+    const hangUp = setTimeout(() => silent.closeAllConnections(), 2_000);
+    expect(await fetchCredentialAAE('cred-ok', DID, apiBase)).toEqual({ refused: 'lookup_failed' });
+    clearTimeout(hangUp);
+    expect(spy).toHaveBeenCalledWith(10_000);
+  } finally {
+    spy.mockRestore();
+    silent.closeAllConnections();
+    await new Promise<void>((resolve) => silent.close(() => resolve()));
+  }
+});
 
 test('rule 3: the lookup asked is the one the API serves, and it names the DID', () => {
   expect(stub.lookups.length).toBeGreaterThan(0);

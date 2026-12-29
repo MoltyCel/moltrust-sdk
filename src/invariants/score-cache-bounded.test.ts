@@ -133,6 +133,20 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     expect(await here()).toMatchObject(unavailable);
   });
 
+  test('429: with an answer older than 60 seconds every request asks the API again', async () => {
+    const here = shop();
+    await here();
+    failure = 429;
+    pass(59_999);
+    await here();
+    expect(calls).toHaveLength(1);
+    pass(1);
+    for (let i = 2; i <= 5; i++) {
+      expect((await here()).next).toBe(true);
+      expect(calls).toHaveLength(i);
+    }
+  });
+
   test.each([['no options', {}], ['minScore', { minScore: 50 }]])('429: a revoked agent never gets through, %s', async (_label, options) => {
     const here = shop(options);
     const known = 'did:moltrust:00000000000000b2';
@@ -167,7 +181,9 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
 
 test('no more than 1000 answers are kept, the oldest goes first', async () => {
   // Without the server: on a busy machine 1001 real calls take longer than the 5 seconds jest allows.
-  const network = jest.spyOn(global, 'fetch').mockImplementation(async () => Response.json({ trust_score: 85 }));
+  const network = jest.spyOn(global, 'fetch').mockImplementation(async (url) => Response.json({
+    did: decodeURIComponent(String(url).split('/').pop()!), trust_score: 85, flags: [],
+  }));
   try {
     for (let i = 0; i <= 1000; i++) await fetchTrustScore(`did:moltrust:${i}`, apiBase);
     expect(network).toHaveBeenCalledTimes(1001);
