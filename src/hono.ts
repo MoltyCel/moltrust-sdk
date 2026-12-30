@@ -30,6 +30,7 @@ export function honoVerify(options: VerifyOptions = {}) {
     try {
       const scoreData = await fetchTrustScore(did, apiBase);
       const flags = scoreData.flags ?? [];
+      const { trustScore, grade } = reportedScore(scoreData);
 
       // Refuse revoked DIDs, whatever minScore and blockFlags say
       if (isRevoked(scoreData)) {
@@ -41,10 +42,10 @@ export function honoVerify(options: VerifyOptions = {}) {
         return c.json({ error: 'agent_trust_score_withheld', did, required: minScore }, 403);
       }
 
-      if (minScore > 0 && scoreData.trust_score < minScore) {
+      if (minScore > 0 && trustScore < minScore) {
         return c.json({
           error: 'agent_trust_score_insufficient',
-          trust_score: scoreData.trust_score,
+          trust_score: trustScore,
           required: minScore
         }, 403);
       }
@@ -73,7 +74,8 @@ export function honoVerify(options: VerifyOptions = {}) {
 
       c.set('agentVerification', {
         did,
-        ...reportedScore(scoreData),
+        trustScore,
+        grade,
         flags,
         aae,
         aaeEvaluation,

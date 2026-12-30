@@ -122,7 +122,7 @@ if (!result.verified) throw new Error(result.reason);
 A DID the API reports as revoked (a `revoked` field, grade `REVOKED`, or a `revoked`
 flag) is refused, independent of `minScore` and `blockFlags`. A withheld score
 (fewer than 3 endorsers) is refused only when `minScore` is above 0; with the
-default `minScore: 0` it is let through with `withheld: true` and
+default `minScore: 0` it is let through with `withheld: true`,
 `trustScore: 0` and grade `N/A`. The Express and Hono middleware answer refusals with 403
 (`agent_revoked`, `agent_trust_score_withheld`) and put the same `trustScore`, `grade`, `flags`
 and `withheld` into `agentVerification`.

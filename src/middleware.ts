@@ -39,6 +39,7 @@ export function verify(options: VerifyOptions = {}) {
       const scoreData = await fetchTrustScore(did, apiBase);
 
       const flags = scoreData.flags ?? [];
+      const { trustScore, grade } = reportedScore(scoreData);
 
       // 3. Refuse revoked DIDs, whatever minScore and blockFlags say
       if (isRevoked(scoreData)) {
@@ -61,11 +62,11 @@ export function verify(options: VerifyOptions = {}) {
       }
 
       // 3a. Check minimum score
-      if (minScore > 0 && scoreData.trust_score < minScore) {
+      if (minScore > 0 && trustScore < minScore) {
         res.status(403).json({
           error: 'agent_trust_score_insufficient',
           did,
-          trust_score: scoreData.trust_score,
+          trust_score: trustScore,
           required: minScore
         });
         return;
@@ -112,7 +113,8 @@ export function verify(options: VerifyOptions = {}) {
       // 6. Attach verification result to request
       const verification: AgentVerification = {
         did,
-        ...reportedScore(scoreData),
+        trustScore,
+        grade,
         flags,
         aae,
         aaeEvaluation,
