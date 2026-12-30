@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # Fixes to a release go into its branch first.
+    branches: [main, "ops/sdk-release-*"]
   workflow_dispatch:
 
 jobs:
@@ -62,6 +63,12 @@ jobs:
 
       - name: Run unit tests (skip live)
         run: pytest tests/test_resolver.py tests/test_models.py tests/test_holder_proof.py -v -m "not live"
+
+      # pyproject.toml says "Typing :: Typed"; type checkers believe only the marker file.
+      - name: The wheel is marked as typed
+        run: |
+          pip wheel . --no-deps -w "$RUNNER_TEMP/wheel"
+          python -m zipfile -l "$RUNNER_TEMP"/wheel/moltrust-*.whl | grep -F moltrust/py.typed
 
       - name: Run live tests against api.moltrust.ch
         run: pytest tests/test_resolver.py -v

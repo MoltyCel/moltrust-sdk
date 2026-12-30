@@ -8,12 +8,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
-## [Unreleased]
+## @moltrust/sdk [1.3.0] — 2026-12-30
+
+### Added
+- Option `requireHolderProof: { authority: 'shop.example' }` for the Express and Hono
+  middleware. The agent signs each request with the key of its DID, over method, host, path and
+  query. The format is a narrow profile of HTTP Message Signatures (RFC 9421), not the whole
+  RFC: other signatures that are valid under it are refused. The signature is accepted for this
+  host only, for 60 seconds, and once per middleware (see Notes). Without it the middleware
+  answers 403 `agent_proof_required` with a `reason`, or 503 when the key cannot be looked up.
+  Without the option `X-Agent-DID` remains a claim: a copied DID and credential get through.
+- `signRequest({ did, privateKey, method, url })` returns the headers an agent sends to such a
+  service.
+
+### Changed
+- The middleware keeps a trust score for 60 seconds per DID. The revocation of a DID takes
+  effect after at most 60 seconds. While the API answers 429 (more than 60 calls a minute from
+  one IP address), the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
+  5 minutes. While the API fails in any other way (no connection, HTTP 500), the middleware does
+  not learn of a revocation. As before, it then answers 503 only if `minScore` above 0,
+  `requireAAE`, `evaluateAction` or `requireHolderProof` is set, and otherwise passes the request on without
+  `agentVerification`. `fetchTrustScore()` follows the same rules. `AgentTrust.verify()` keeps
+  nothing.
+- **Changed behaviour without options:** If the API answers 429 and no answer younger than 5
+  minutes is known for the DID, the middleware answers 503 `agent_verification_unavailable`,
+  also when none of `minScore`, `requireAAE`, `evaluateAction` and `requireHolderProof` is set.
+  Such requests used to be passed on without `agentVerification`. Measured with 1.2.0 and 68
+  requests of one agent within a minute: the API refused 8, the middleware answered 5 of those
+  with 503 and passed 3 on.
+- **`minScore` has to be a number from 0 to 100.** With any other value, a number written as a
+  string included, the middleware throws when it is created, and `AgentTrust.verify()` returns
+  `verified: false`. `Number(process.env.MIN_SCORE)` with the variable not set is `NaN`, which
+  used to switch the minimum off without a message.
+- `typescript` is no longer a dependency of this package. It is still installed, because
+  `@moltrust/aae` 1.0.0 names it.
+- `package.json` names the versions of `hono` (4 or later) and Node (20 or later) it works with.
+  The entry for `fastify` is gone, there is no Fastify adapter.
+
+### Fixed
+- An answer of the trust score API that lacks the score no longer verifies an agent. With HTTP
+  200 and no `trust_score`, `minScore` let the agent through and `agentVerification.verified`
+  was `true`; without `flags`, `blockFlags` found nothing to block. An answer now counts only if
+  it names the DID asked for and carries a score from 0 to 100, or `null` with
+  `withheld: true`, and a list of flags. Anything else counts as a failed lookup.
+  `AgentTrust.verify()` then returns `verified: false`. We know of no such answer from
+  api.moltrust.ch.
+- For a withheld score `agentVerification.trustScore` was `null`, although its type is `number`.
+  It is now 0 with grade `N/A`, as in the result of `AgentTrust.verify()`. If the API leaves out
+  the grade, both report `F`; before, `agentVerification.grade` was missing. The type
+  `TrustScoreResponse` now says `trust_score: number | null`.
+- The lookup of a credential by its ID gives up after 10 seconds and refuses. It had no limit.
+- Requests that arrive together with a presented credential load the DID document of MolTrust
+  once. Each of them used to load it.
+
+### Notes
+- `requireHolderProof` does not cover the request body, and `verified: true` says nothing about
+  it. Used signatures are remembered in memory: with several processes, for example behind a load
+  balancer, the same signature can get through once in each of them within its 60 seconds, also
+  with another body.
+- A middleware remembers at most 100,000 used signatures, of which 10,000 per DID, each for 91
+  seconds. Above that it answers 503. One agent can send about 110 requests a second.
+- A request that names no DID passes as before, without `agentVerification`.
+- A new key can be refused with `no_such_key` for up to 10 seconds after a rotation.
+- With `requireHolderProof` the middleware reads the DID document of an agent once a minute, and
+  again after 10 seconds at the earliest if it does not list the key. The API answers 30 of these
+  lookups a minute per IP address, and every DID a caller names costs one, also one that does not
+  exist. Above 30 different DIDs a minute the rest get 503 until the minute is over.
+- `requireHolderProof` and `signRequest` need Ed25519 in WebCrypto: Node 20 or later.
+- Format, rules and limits: `docs/invariants/holder-proof-per-request.md`,
+  `docs/invariants/score-cache-bounded.md` and `docs/invariants/score-answer-checked.md`.
+
+## [0.3.0] — 2026-12-30
+
+### Added
+- `sign_request(did=, private_key=, method=, url=)` returns the headers that prove the agent's
+  DID to a service that uses `requireHolderProof` of `@moltrust/sdk` 1.3.0. It needs
+  `cryptography`: `pip install "moltrust[holder-proof]"`.
+
+### Changed
+- Requires Python 3.10. Python 3.9 has been out of support since October 2025; `pip` keeps
+  0.2.2 there.
 
 ### Fixed
 - `MolTrust.resolve()` and `AsyncMolTrust.resolve()` returned a DID document whose `id`
   differed from the requested DID. They now raise `ResolutionError("didNotResolved")`, as
   the two resolver classes have since 0.2.2.
+- The package now contains the marker file `py.typed`. Type checkers such as mypy ignored its
+  type hints without it.
+
+## @moltrust/sdk [1.2.1] — 2026-12-28
+
+### Fixed
+- An `AuthorizedResellerCredential` no longer counts as a mandate. 1.2.0 accepted one in
+  `X-Agent-Credential` with `requireAAE` and `evaluateAction`, although it is a brand's
+  statement about a reseller it names and the named agent has no part in it. It now answers
+  403 `agent_aae_required` with reason `credential_unverifiable`, or `lookup_failed`
+  while the DID document of MolTrust cannot be loaded. Buyer agent, travel agent, prediction
+  and SalesGuard product credentials work as before. If you use one of the two options with
+  1.2.0, please update.
 
 ## @moltrust/sdk [1.2.0] — 2026-12-24
 

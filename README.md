@@ -58,7 +58,7 @@ harness = SomeHarness(resolver=MolTrustResolver())
 | Method                | Status | Notes |
 |-----------------------|--------|-------|
 | `did:moltrust:*`      | ✅ Native | Including bridge-resolved `did:moltrust:ext_*` |
-| `did:web:*`           | ✅ Native | Resolved via the MolTrust API or directly per W3C spec |
+| `did:web:*`           | ✅ Native | Resolved via the MolTrust API |
 | `did:agentnexus:*`    | 🔜 Roadmap | Bridge-resolution path planned |
 | `did:meeet:*`         | 🔜 Roadmap | Bridge-resolution path planned |
 | `did:key:*`           | ❌ Out of scope | Use a `did:key` resolver such as `didkit-py` |
@@ -109,8 +109,8 @@ if (!result.verified) throw new Error(result.reason);
 {
   verified: boolean;     // true if all checks passed
   did: string;
-  trustScore: number;    // 0-100
-  grade: string;         // "A" | "B" | "C" | "D" | "F"
+  trustScore: number;    // 0-100, 0 when withheld or revoked
+  grade: string;         // "A" | "B" | "C" | "D" | "F", "N/A" when withheld, "REVOKED"
   flags: string[];       // anomaly flags (empty = clean)
   reason?: string;       // why verified=false
   revoked?: { at?: string; reason?: string }; // set when refused as revoked
@@ -119,12 +119,13 @@ if (!result.verified) throw new Error(result.reason);
 }
 ```
 
-A revoked DID (a `revoked` field, grade `REVOKED`, or a `revoked` flag) is
-always refused, independent of `minScore` and `blockFlags`. A withheld score
+A DID the API reports as revoked (a `revoked` field, grade `REVOKED`, or a `revoked`
+flag) is refused, independent of `minScore` and `blockFlags`. A withheld score
 (fewer than 3 endorsers) is refused only when `minScore` is above 0; with the
-default `minScore: 0` it is let through with `withheld: true` and
-`trustScore: 0`. The Express and Hono middleware answer refusals with 403
-(`agent_revoked`, `agent_trust_score_withheld`).
+default `minScore: 0` it is let through with `withheld: true`,
+`trustScore: 0` and grade `N/A`. The Express and Hono middleware answer refusals with 403
+(`agent_revoked`, `agent_trust_score_withheld`) and put the same `trustScore`, `grade`, `flags`
+and `withheld` into `agentVerification`.
 
 ### Express Middleware
 
@@ -146,11 +147,62 @@ app.post('/api/action', (req, res) => {
 
 ```typescript
 import { Hono } from 'hono';
-import { agentTrust } from '@moltrust/sdk/hono';
+import { AgentTrust } from '@moltrust/sdk';
 
 const app = new Hono();
-app.use('/secure/*', agentTrust({ minScore: 60 }));
+app.use('/secure/*', AgentTrust.honoMiddleware({ minScore: 60 }));
 ```
+
+The middleware keeps a trust score for 60 seconds. While the API answers, the revocation of a DID
+takes effect after at most 60 seconds, and after at most 5 minutes while it answers 429. This is
+about DIDs. The credentials that carry an envelope today cannot be revoked on their own: they end
+with their expiry or with the revocation of the DID.
+
+If the API cannot be reached or fails in another way, the middleware does not learn of a
+revocation. With `minScore` above 0, `requireAAE`, `evaluateAction` or `requireHolderProof` it then
+answers 503. Without any of them, also with `blockFlags` alone, the request goes on without
+`agentVerification`, like a request that names no DID. `minScore: 0` is the default and means no
+minimum. A `minScore` that is not a number from 0 to 100 throws when the middleware is created.
+Set one of the four options, or check
+`req.agentVerification?.verified` (Hono: `c.get('agentVerification')?.verified`) in the handler.
+
+### Proof of the DID
+
+`X-Agent-DID` is a claim: whoever has seen an agent's DID and credential can send a copy. With
+`requireHolderProof` the agent has to sign each request with the key of its DID.
+
+```typescript
+// The service. authority is the host agents call.
+app.use('/api/action', AgentTrust.middleware({ requireHolderProof: { authority: 'shop.example' } }));
+```
+
+```typescript
+// The agent. privateKey is the 32-byte Ed25519 seed of its DID, as bytes or hex.
+import { signRequest } from '@moltrust/sdk';
+
+const url = 'https://shop.example/api/action';
+const proof = await signRequest({ did, privateKey, method: 'POST', url });
+await fetch(url, { method: 'POST', headers: proof });
+```
+
+`authority` is the host as in an `https` URL, with the port if it is not 443. For plain `http`,
+leave out port 80.
+
+In Python: `sign_request` from `moltrust`, installed with `pip install "moltrust[holder-proof]"`.
+
+What the proof does not cover:
+
+- **The request body.** The signature covers method, host, path and query. `verified: true` says
+  nothing about the body: whoever can change the request on its way can change the body.
+- **Several processes.** A signature is good for 60 seconds, and once per middleware. Used ones are
+  remembered in memory, so behind a load balancer, with several workers or regions, the same
+  signature can get through once in each process, also with another body. If an action must not
+  run twice, check that in your handler, for example with an order number.
+
+The service accepts one narrow form of HTTP Message Signatures (RFC 9421) and refuses other
+signatures that are valid under the RFC. A client that does not use `signRequest` or `sign_request`
+has to send exactly this form.
+Format and limits: [docs/invariants/holder-proof-per-request.md](docs/invariants/holder-proof-per-request.md).
 
 ### Trust Flags
 
@@ -168,7 +220,8 @@ Informational anomaly signals — no score deduction:
 | Header | Purpose |
 |---|---|
 | `X-Agent-DID` | Agent's MolTrust DID (primary) |
-| `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
+| `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard product credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
+| `Signature-Input`, `Signature` | Used by `requireHolderProof`: signature over method, host, path and query by the key of the DID (a profile of RFC 9421) |
 | `Authorization: Bearer did:...` | Fallback DID extraction |
 
 ---
