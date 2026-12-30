@@ -19,6 +19,8 @@ const NONCE_MS = (MAX_AGE_S + MAX_SKEW_S + 1) * 1000;
 /** After a rotation the retired key is still accepted for at most this long. */
 const KEYS_MAX_AGE_MS = 60_000;
 const KEYS_TIMEOUT_MS = 5_000;
+/** What one middleware keeps in memory at most. */
+export const LIMITS = { nonces: 100_000, noncesPerDid: 10_000, dids: 1_000 };
 
 const PARAMS = String.raw`;[a-z]+=(?:\d{1,15}|"[^"\\]*")`;
 const SIGNATURE_INPUT = new RegExp(String.raw`^([a-z][a-z0-9_-]*)=(\(([^()]*)\)((?:${PARAMS})+))$`);
