@@ -11,11 +11,15 @@ An agent is marked `verified: true` only on an answer of the trust score API tha
 - and carries `flags` as a list of strings.
 
 Any other answer counts as a failed lookup, also with status 200. The middleware then answers
-503 `agent_verification_unavailable` if `minScore`, `requireAAE`, `evaluateAction` or
+503 `agent_verification_unavailable` if `minScore` above 0, `requireAAE`, `evaluateAction` or
 `requireHolderProof` is set, and passes the request on without `agentVerification` if none is.
 `AgentTrust.verify()` returns `verified: false`.
 
 A revocation counts in every answer, also in one that is broken otherwise.
+
+`minScore` is a number from 0 to 100, and 0 means no minimum. With any other value, `NaN` and
+numbers written as strings included, the middleware throws when it is created, and
+`AgentTrust.verify()` returns `verified: false`.
 
 ## Rules
 
@@ -28,7 +32,8 @@ A revocation counts in every answer, also in one that is broken otherwise.
 
 Up to 1.2.1 the answer was cast to its type and not read. Without a `trust_score`, `minScore`
 compared `undefined < 50`, which is false, and the agent got through as `verified: true`.
-Without `flags`, `blockFlags` found nothing to block.
+Without `flags`, `blockFlags` found nothing to block. A `minScore` of `NaN`, as from
+`Number(process.env.MIN_SCORE)` with the variable not set, let every score through in the same way.
 
 ## When this test fails
 

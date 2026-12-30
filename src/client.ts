@@ -54,6 +54,16 @@ export function readScoreAnswer(answer: unknown, did: string): TrustScoreRespons
   return data;
 }
 
+/**
+ * Throws unless minScore is a number from 0 to 100. NaN, as from Number() of a variable that is
+ * not set, compares false with every score and would switch the minimum off.
+ */
+export function checkMinScore(minScore: unknown): void {
+  if (typeof minScore !== 'number' || !(minScore >= 0 && minScore <= 100)) {
+    throw new TypeError('minScore must be a number from 0 to 100');
+  }
+}
+
 /** An answer counts for this long: a revocation takes effect after at most 60 seconds. */
 export const SCORE_MAX_AGE_MS = 60_000;
 /** While the API answers 429 the last answer counts for this long: at most 5 minutes. */

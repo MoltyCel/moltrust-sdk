@@ -18,7 +18,14 @@ const MAX_SKEW_S = 30;
 const NONCE_MS = (MAX_AGE_S + MAX_SKEW_S + 1) * 1000;
 /** After a rotation the retired key is still accepted for at most this long. */
 const KEYS_MAX_AGE_MS = 60_000;
+/** A DID document is read again after this long at the earliest, also for a key it does not list. */
+const KEYS_RETRY_MS = 10_000;
 const KEYS_TIMEOUT_MS = 5_000;
+/**
+ * What one middleware keeps in memory at most. Above the limits for nonces it refuses:
+ * forgetting one would let its request through a second time.
+ */
+export const LIMITS = { nonces: 100_000, noncesPerDid: 10_000, dids: 1_000 };
 
 const PARAMS = String.raw`;[a-z]+=(?:\d{1,15}|"[^"\\]*")`;
 const SIGNATURE_INPUT = new RegExp(String.raw`^([a-z][a-z0-9_-]*)=(\(([^()]*)\)((?:${PARAMS})+))$`);
@@ -51,7 +58,7 @@ export interface SignedRequest {
   headers: Record<string, string | string[] | undefined>;
 }
 
-/** Null when did is proven, else the reason. Throws when the key cannot be looked up. */
+/** Null when did is proven, else the reason. Throws when that cannot be decided: no key lookup, no room for the nonce. */
 export type HolderProofCheck = (did: string, request: SignedRequest) => Promise<HolderProofRefusal | null>;
 
 /** The host agents sign. Never taken from the request: its Host header is the caller's claim. */
@@ -96,29 +103,47 @@ async function fetchKeys(did: string, apiBase: string): Promise<Map<string, stri
  */
 export function holderProofCheck(options: HolderProofOptions, apiBase: string): HolderProofCheck {
   const authority = configuredAuthority(options);
-  const keysByDid = new Map<string, { until: number; keys: Map<string, string> }>();
-  const usedNonces = new Map<string, number>();
+  /** askedAt is when the request was sent, so the keys are never older than it says. */
+  const keysByDid = new Map<string, { askedAt: number; keys: Map<string, string> }>();
+  const keysAsked = new Map<string, Promise<Map<string, string>>>();
+  const usedNonces = new Map<string, { until: number; did: string }>();
+  const noncesByDid = new Map<string, number>();
 
   /** Entries go in with a constant lifetime, so the oldest come first. */
   function dropExpired(): void {
     const now = Date.now();
-    for (const [did, { until }] of keysByDid) {
-      if (until > now) break;
-      keysByDid.delete(did);
-    }
-    for (const [nonce, until] of usedNonces) {
+    for (const [nonce, { until, did }] of usedNonces) {
       if (until > now) break;
       usedNonces.delete(nonce);
+      const left = noncesByDid.get(did)! - 1;
+      if (left > 0) noncesByDid.set(did, left);
+      else noncesByDid.delete(did);
     }
   }
 
-  async function findKey(did: string, keyid: string): Promise<string | undefined> {
-    const known = keysByDid.get(did)?.keys.get(keyid);
-    if (known) return known;
+  async function askForKeys(did: string): Promise<Map<string, string>> {
+    const askedAt = Date.now();
     const keys = await fetchKeys(did, apiBase);
     keysByDid.delete(did);
-    if (keys.size > 0) keysByDid.set(did, { until: Date.now() + KEYS_MAX_AGE_MS, keys });
-    return keys.get(keyid);
+    keysByDid.set(did, { askedAt, keys });
+    if (keysByDid.size > LIMITS.dids) keysByDid.delete(keysByDid.keys().next().value!);
+    return keys;
+  }
+
+  async function findKey(did: string, keyid: string): Promise<string | undefined> {
+    const known = keysByDid.get(did);
+    if (known) {
+      const age = Date.now() - known.askedAt;
+      const key = known.keys.get(keyid);
+      if (age >= 0 && age < (key ? KEYS_MAX_AGE_MS : KEYS_RETRY_MS)) return key;
+    }
+    // Requests that arrive together share one lookup. A failed one is not kept.
+    let asked = keysAsked.get(did);
+    if (!asked) {
+      asked = askForKeys(did).finally(() => keysAsked.delete(did));
+      keysAsked.set(did, asked);
+    }
+    return (await asked).get(keyid);
   }
 
   return async (did, { method, url, headers }) => {
@@ -174,7 +199,12 @@ export function holderProofCheck(options: HolderProofOptions, apiBase: string): 
     // Last, and without an await in between, so that of two copies only one gets through.
     const used = `${keyid}\n${nonce}`;
     if (usedNonces.has(used)) return 'proof_already_used';
-    usedNonces.set(used, Date.now() + NONCE_MS);
+    const usedByDid = noncesByDid.get(did) ?? 0;
+    if (usedNonces.size >= LIMITS.nonces || usedByDid >= LIMITS.noncesPerDid) {
+      throw new Error('Too many used nonces to remember another one');
+    }
+    usedNonces.set(used, { until: Date.now() + NONCE_MS, did });
+    noncesByDid.set(did, usedByDid + 1);
     return null;
   };
 }

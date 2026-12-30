@@ -1,6 +1,6 @@
 // Hono adapter
 import type { VerifyOptions } from './types';
-import { fetchTrustScore, isRevoked, RateLimitedError, revocationInfo } from './client';
+import { checkMinScore, fetchTrustScore, isRevoked, RateLimitedError, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
@@ -17,6 +17,7 @@ export function honoVerify(options: VerifyOptions = {}) {
     issuerDidUrl,
     requireHolderProof,
   } = options;
+  checkMinScore(minScore);
   const mandateOptions = { requireAAE, evaluateAction, evaluateAmount, evaluateJurisdiction, apiBase, issuerDidUrl };
   const checkProof = requireHolderProof === undefined ? undefined : holderProofCheck(requireHolderProof, apiBase);
 
