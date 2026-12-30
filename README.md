@@ -156,9 +156,11 @@ The middleware keeps a trust score for 60 seconds. While the API answers, a revo
 effect after at most 60 seconds, and after at most 5 minutes while it answers 429.
 
 If the API cannot be reached or fails in another way, the middleware does not learn of a
-revocation. With `minScore`, `requireAAE`, `evaluateAction` or `requireHolderProof` it then
+revocation. With `minScore` above 0, `requireAAE`, `evaluateAction` or `requireHolderProof` it then
 answers 503. Without any of them, also with `blockFlags` alone, the request goes on without
-`agentVerification`, like a request that names no DID. Set one of the four options, or check
+`agentVerification`, like a request that names no DID. `minScore: 0` is the default and means no
+minimum. A `minScore` that is not a number from 0 to 100 throws when the middleware is created.
+Set one of the four options, or check
 `req.agentVerification?.verified` (Hono: `c.get('agentVerification')?.verified`) in the handler.
 
 ### Proof of the DID
@@ -182,8 +184,18 @@ await fetch(url, { method: 'POST', headers: proof });
 
 In Python: `sign_request` from `moltrust`, installed with `pip install "moltrust[holder-proof]"`.
 
-A signature is good for 60 seconds, and once per middleware: used ones are remembered in memory,
-so with several processes the same request can get through once in each of them.
+What the proof does not cover:
+
+- **The request body.** The signature covers method, host, path and query. `verified: true` says
+  nothing about the body: whoever can change the request on its way can change the body.
+- **Several processes.** A signature is good for 60 seconds, and once per middleware. Used ones are
+  remembered in memory, so behind a load balancer, with several workers or regions, the same
+  request can get through once in each process. If an action must not run twice, check that in
+  your handler, for example with an order number.
+
+The service accepts one narrow form of HTTP Message Signatures (RFC 9421) and refuses other
+signatures that are valid under the RFC. A client that does not use `signRequest` or `sign_request`
+has to send exactly this form.
 Format and limits: [docs/invariants/holder-proof-per-request.md](docs/invariants/holder-proof-per-request.md).
 
 ### Trust Flags
@@ -203,7 +215,7 @@ Informational anomaly signals — no score deduction:
 |---|---|
 | `X-Agent-DID` | Agent's MolTrust DID (primary) |
 | `X-Agent-Credential` | Used by `requireAAE` and `evaluateAction`, issued to the DID above. For a VerifiedSkillCredential: its `skillHash`. For a buyer agent, travel agent, prediction or SalesGuard product credential: the signed credential itself (`proof.jws`, for prediction `jws`) |
-| `Signature-Input`, `Signature` | Used by `requireHolderProof`: signature over the request by the key of the DID (RFC 9421) |
+| `Signature-Input`, `Signature` | Used by `requireHolderProof`: signature over method, host, path and query by the key of the DID (a profile of RFC 9421) |
 | `Authorization: Bearer did:...` | Fallback DID extraction |
 
 ---

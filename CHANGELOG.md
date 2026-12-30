@@ -12,8 +12,9 @@ Version headings without a package name refer to the Python package `moltrust`
 
 ### Added
 - Option `requireHolderProof: { authority: 'shop.example' }` for the Express and Hono
-  middleware. The agent signs each request with the key of its DID, as an HTTP Message
-  Signature (RFC 9421) over method, host, path and query. The signature is accepted for this
+  middleware. The agent signs each request with the key of its DID, over method, host, path and
+  query. The format is a narrow profile of HTTP Message Signatures (RFC 9421), not the whole
+  RFC: other signatures that are valid under it are refused. The signature is accepted for this
   host only, for 60 seconds, and once. Without it the middleware answers 403
   `agent_proof_required` with a `reason`, or 503 when the key cannot be looked up. Without the
   option `X-Agent-DID` remains a claim: a copied DID and credential get through.
@@ -25,8 +26,8 @@ Version headings without a package name refer to the Python package `moltrust`
   most 60 seconds. While the API answers 429 (more than 60 calls a minute from one IP address),
   the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
   5 minutes. While the API fails in any other way (no connection, HTTP 500), the middleware does
-  not learn of a revocation. As before, it then answers 503 only if `minScore`, `requireAAE`,
-  `evaluateAction` or `requireHolderProof` is set, and otherwise passes the request on without
+  not learn of a revocation. As before, it then answers 503 only if `minScore` above 0,
+  `requireAAE`, `evaluateAction` or `requireHolderProof` is set, and otherwise passes the request on without
   `agentVerification`. `fetchTrustScore()` follows the same rules. `AgentTrust.verify()` keeps
   nothing.
 - **Changed behaviour without options:** If the API answers 429 and no answer younger than 5
@@ -35,6 +36,12 @@ Version headings without a package name refer to the Python package `moltrust`
   Such requests used to be passed on without `agentVerification`. Measured with 1.2.0 and 68
   requests of one agent within a minute: the API refused 8, the middleware answered 5 of those
   with 503 and passed 3 on.
+- **`minScore` has to be a number from 0 to 100.** With any other value, a number written as a
+  string included, the middleware throws when it is created, and `AgentTrust.verify()` returns
+  `verified: false`. `Number(process.env.MIN_SCORE)` with the variable not set is `NaN`, which
+  used to switch the minimum off without a message.
+- `typescript` is no longer a dependency of this package. It is still installed, because
+  `@moltrust/aae` 1.0.0 names it.
 - `package.json` names the versions of `hono` (4 or later) and Node (20 or later) it works with.
   The entry for `fastify` is gone, there is no Fastify adapter.
 
@@ -51,12 +58,17 @@ Version headings without a package name refer to the Python package `moltrust`
   once. Each of them used to load it.
 
 ### Notes
-- `requireHolderProof` does not cover the request body. Used signatures are remembered in
-  memory: with several processes the same request can get through once in each of them within
-  its 60 seconds. A request that names no DID passes as before, without `agentVerification`.
-- With `requireHolderProof` the middleware reads the DID document of an agent once a minute. The
-  API answers 30 of these lookups a minute per IP address, so above 30 different agents a minute
-  the rest get 503 until the minute is over.
+- `requireHolderProof` does not cover the request body, and `verified: true` says nothing about
+  it. Used signatures are remembered in memory: with several processes, for example behind a load
+  balancer, the same request can get through once in each of them within its 60 seconds.
+- A middleware remembers at most 100,000 used signatures, of which 10,000 per DID, each for 91
+  seconds. Above that it answers 503. One agent can send about 110 requests a second.
+- A request that names no DID passes as before, without `agentVerification`.
+- A new key can be refused with `no_such_key` for up to 10 seconds after a rotation.
+- With `requireHolderProof` the middleware reads the DID document of an agent once a minute, and
+  again after 10 seconds at the earliest if it does not list the key. The API answers 30 of these
+  lookups a minute per IP address, and every DID a caller names costs one, also one that does not
+  exist. Above 30 different DIDs a minute the rest get 503 until the minute is over.
 - `requireHolderProof` and `signRequest` need Ed25519 in WebCrypto: Node 20 or later.
 - Format, rules and limits: `docs/invariants/holder-proof-per-request.md`,
   `docs/invariants/score-cache-bounded.md` and `docs/invariants/score-answer-checked.md`.
