@@ -12,7 +12,7 @@ answer that young is known, the request is refused with 503
 `agent_verification_unavailable`, whatever the options.
 
 While the API fails in any other way, the middleware does not learn of a revocation at all.
-A revoked agent is then refused with 503 only if `minScore`, `requireAAE`, `evaluateAction` or
+A revoked agent is then refused with 503 only if `minScore` above 0, `requireAAE`, `evaluateAction` or
 `requireHolderProof` is set. Without one of them, also with `blockFlags` alone, its request
 passes like any other: without `agentVerification`.
 
@@ -24,7 +24,7 @@ passes like any other: without `agentVerification`.
    share the answers, because the API counts calls per IP address.
 3. Only a 429 extends the 60 seconds. After any other failure (timeout after 10 seconds, no
    connection, another status, an answer that fails `score-answer-checked.md`) no earlier
-   answer is used. The request is then refused with 503 if `minScore`, `requireAAE`,
+   answer is used. The request is then refused with 503 if `minScore` above 0, `requireAAE`,
    `evaluateAction` or `requireHolderProof` is set, and passes without `agentVerification` if
    none is.
 4. A failure is not kept. A revoked answer is kept like any other.

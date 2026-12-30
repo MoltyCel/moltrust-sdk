@@ -10,7 +10,7 @@ middleware, a request that names a DID reaches the handler only if it carries a 
 the key in force of that DID, made for this method, this host, this path and this query, no
 more than 60 seconds ago, and not seen before by this middleware. Every other outcome
 refuses: 403 `agent_proof_required` with a `reason`, or 503 when the key or the trust score
-cannot be looked up. No other option changes this.
+cannot be looked up or the memory for used nonces is full (rule 6). No other option changes this.
 
 Without the option nothing changes. `X-Agent-DID` is then a claim, and a copied DID and
 credential get through.
@@ -90,15 +90,28 @@ question mark, and a lone `?` when there is none.
    the `Host` header would accept a proof made for another shop together with that shop's name.
    A missing or malformed `authority` throws when the middleware is created.
 2. Only the key under `authentication` counts. A key retired by a rotation is refused, at the
-   latest 60 seconds after the rotation, because keys are kept that long.
+   latest 60 seconds after the rotation, because keys are kept that long. A new key can be
+   refused with `no_such_key` for up to 10 seconds, see rule 7.
 3. The nonce is marked as used last, after the signature has verified, and without a gap
    between the check and the mark.
 4. A signature made for `api.moltrust.ch` is refused here and the other way round: that
    service covers other components.
 5. The proof replaces no other check. A revoked DID, a low score and a missing mandate refuse
    as before.
+6. A middleware remembers at most 100,000 used nonces, of which 10,000 per DID. Above that it
+   answers 503 and forgets none, because a forgotten nonce would let its request through a
+   second time. A nonce is remembered for 91 seconds, so one agent can send about 110 requests
+   a second for as long as it likes.
+7. Requests of one DID that arrive together share one lookup of its DID document. The document
+   is read again after 10 seconds at the earliest, also when it does not list the key or the
+   DID is unknown. A failed lookup is not kept. Documents of at most 1000 DIDs are kept, the
+   oldest goes first.
 
 ## Limits
+
+- The API answers 30 lookups of a DID document a minute per IP address. Every DID a caller
+  names costs one, a DID that does not exist too. Above 30 different DIDs a minute the rest
+  get 503 until the minute is over.
 
 - The request body is not covered, the middleware does not see it. Whoever can change the
   request on its way can change the body.
