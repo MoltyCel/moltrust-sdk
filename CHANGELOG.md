@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Version headings without a package name refer to the Python package `moltrust`
 (PyPI). Entries for the TypeScript package are headed `@moltrust/sdk`.
 
+## @moltrust/sdk 1.3.1, moltrust 0.3.1
+
+- New package description, keywords and readme opening. No change in behaviour.
+
 ## @moltrust/sdk [1.3.0] — 2026-12-30
 
 ### Added
