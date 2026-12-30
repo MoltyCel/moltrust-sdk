@@ -8,6 +8,7 @@ export interface RevocationInfo {
 
 export interface TrustScoreResponse {
   did: string;
+  /** From 0 to 100, or null when the score is withheld. */
   trust_score: number;
   grade: string;
   withheld: boolean;
@@ -52,6 +53,15 @@ export function readScoreAnswer(answer: unknown, did: string): TrustScoreRespons
     throw new Error('Trust score answer not usable');
   }
   return data;
+}
+
+/**
+ * trustScore and grade as the middleware and AgentTrust.verify() report them. A withheld score
+ * is 0 with grade "N/A". The grade decides nothing, so an answer without one counts, as "F".
+ */
+export function reportedScore(data: TrustScoreResponse): { trustScore: number; grade: string } {
+  if (data.withheld) return { trustScore: 0, grade: 'N/A' };
+  return { trustScore: data.trust_score, grade: typeof data.grade === 'string' ? data.grade : 'F' };
 }
 
 /**

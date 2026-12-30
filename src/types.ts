@@ -6,7 +6,9 @@ export type { HolderProofOptions, RevocationInfo };
 
 export interface AgentVerification {
   did: string;
+  /** From 0 to 100; 0 when the score is withheld. */
   trustScore: number;
+  /** "A" to "F", or "N/A" when the score is withheld. */
   grade: string;
   flags: string[];
   aae?: AAE;
@@ -22,7 +24,9 @@ export interface AgentVerification {
 export interface VerificationResult {
   verified: boolean;
   did: string;
+  /** From 0 to 100; 0 when the score is withheld, the DID is revoked or the lookup failed. */
   trustScore: number;
+  /** "A" to "F", "N/A" when the score is withheld, "REVOKED" for a revoked DID. */
   grade: string;
   flags: string[];
   reason?: string;

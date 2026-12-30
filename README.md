@@ -109,8 +109,8 @@ if (!result.verified) throw new Error(result.reason);
 {
   verified: boolean;     // true if all checks passed
   did: string;
-  trustScore: number;    // 0-100
-  grade: string;         // "A" | "B" | "C" | "D" | "F"
+  trustScore: number;    // 0-100, 0 when withheld or revoked
+  grade: string;         // "A" | "B" | "C" | "D" | "F", "N/A" when withheld, "REVOKED"
   flags: string[];       // anomaly flags (empty = clean)
   reason?: string;       // why verified=false
   revoked?: { at?: string; reason?: string }; // set when refused as revoked
@@ -123,8 +123,9 @@ A DID the API reports as revoked (a `revoked` field, grade `REVOKED`, or a `revo
 flag) is refused, independent of `minScore` and `blockFlags`. A withheld score
 (fewer than 3 endorsers) is refused only when `minScore` is above 0; with the
 default `minScore: 0` it is let through with `withheld: true` and
-`trustScore: 0`. The Express and Hono middleware answer refusals with 403
-(`agent_revoked`, `agent_trust_score_withheld`).
+`trustScore: 0` and grade `N/A`. The Express and Hono middleware answer refusals with 403
+(`agent_revoked`, `agent_trust_score_withheld`) and put the same `trustScore`, `grade`, `flags`
+and `withheld` into `agentVerification`.
 
 ### Express Middleware
 
@@ -152,8 +153,10 @@ const app = new Hono();
 app.use('/secure/*', AgentTrust.honoMiddleware({ minScore: 60 }));
 ```
 
-The middleware keeps a trust score for 60 seconds. While the API answers, a revocation takes
-effect after at most 60 seconds, and after at most 5 minutes while it answers 429.
+The middleware keeps a trust score for 60 seconds. While the API answers, the revocation of a DID
+takes effect after at most 60 seconds, and after at most 5 minutes while it answers 429. This is
+about DIDs. The credentials that carry an envelope today cannot be revoked on their own: they end
+with their expiry or with the revocation of the DID.
 
 If the API cannot be reached or fails in another way, the middleware does not learn of a
 revocation. With `minScore` above 0, `requireAAE`, `evaluateAction` or `requireHolderProof` it then

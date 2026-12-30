@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { VerifyOptions, AgentVerification } from './types';
-import { checkMinScore, fetchTrustScore, isRevoked, RateLimitedError, revocationInfo } from './client';
+import { checkMinScore, fetchTrustScore, isRevoked, RateLimitedError, reportedScore, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
@@ -112,8 +112,7 @@ export function verify(options: VerifyOptions = {}) {
       // 6. Attach verification result to request
       const verification: AgentVerification = {
         did,
-        trustScore: scoreData.trust_score,
-        grade: scoreData.grade,
+        ...reportedScore(scoreData),
         flags,
         aae,
         aaeEvaluation,

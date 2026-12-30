@@ -1,6 +1,6 @@
 // Hono adapter
 import type { VerifyOptions } from './types';
-import { checkMinScore, fetchTrustScore, isRevoked, RateLimitedError, revocationInfo } from './client';
+import { checkMinScore, fetchTrustScore, isRevoked, RateLimitedError, reportedScore, revocationInfo } from './client';
 import { decideMandate, needsEnvelope } from './mandate';
 import { extractFromHeaders } from './extract';
 import { holderProofCheck, PROOF_MESSAGE } from './holder-proof';
@@ -73,8 +73,7 @@ export function honoVerify(options: VerifyOptions = {}) {
 
       c.set('agentVerification', {
         did,
-        trustScore: scoreData.trust_score,
-        grade: scoreData.grade,
+        ...reportedScore(scoreData),
         flags,
         aae,
         aaeEvaluation,
