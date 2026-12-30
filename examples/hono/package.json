@@ -4,7 +4,7 @@
   "type": "module",
   "description": "A Hono API that checks which AI agent is calling before it answers",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22.12" },
   "scripts": {
     "start": "node server.mjs",
     "demo": "node demo.mjs",

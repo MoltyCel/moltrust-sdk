@@ -7,7 +7,7 @@ npm install
 npm run demo
 ```
 
-The demo starts the app and a small local registry with two test agents, sends six requests and prints the answers:
+It needs Node.js 22.12 or later, like Hono 5. The demo starts the app and a small local registry with two test agents, sends six requests and prints the answers:
 
 ```
 200  signed by the agent
