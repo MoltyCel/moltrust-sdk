@@ -62,6 +62,9 @@ const UNUSABLE: Array<[string, string]> = ([
 ] as Array<[string, unknown]>).map(([label, answer]): [string, string] => [label, JSON.stringify(answer)]);
 UNUSABLE.push(['trust_score infinite', JSON.stringify(GOOD).replace('85', '1e999')], ['not JSON', '<html>']);
 
+/** What a missing or mistyped setting becomes. NaN and 'abc' used to let every score through. */
+const NO_MINIMUM = [NaN, Infinity, -1, 100.1, 'abc', '', '70', null];
+
 const ADAPTERS: Array<[string, (o: any) => any, typeof runExpress]> = [
   ['express', expressVerify, runExpress],
   ['hono', honoVerify, runHono],
@@ -94,6 +97,14 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     expect(await ask()).toMatchObject({ next: true, verification: { did: DID, verified: true, ...verification } });
   });
 
+  test.each(NO_MINIMUM)('minScore %p does not start', (minScore) => {
+    expect(() => make({ apiBase, minScore })).toThrow(/minScore/);
+  });
+
+  test('minScore from 0 to 100, or left out, starts', () => {
+    for (const minScore of [undefined, 0, 0.5, 100]) expect(() => make({ apiBase, minScore })).not.toThrow();
+  });
+
   test('a revocation counts in an answer that is broken otherwise', async () => {
     for (const answer of [{ revoked: true }, { grade: 'REVOKED' }, { flags: ['revoked'] }, { ...GOOD, did: OTHER, revoked: true }]) {
       body = JSON.stringify(answer);
@@ -108,6 +119,12 @@ test.each(UNUSABLE)('AgentTrust.verify(), unusable, %s: not verified', async (_l
   body = answer;
   expect(await AgentTrust.verify(DID, { apiBase })).toMatchObject({ verified: false, trustScore: 0 });
   expect(await AgentTrust.verify(DID, { apiBase, minScore: 50 })).toMatchObject({ verified: false, trustScore: 0 });
+});
+
+test.each(NO_MINIMUM)('AgentTrust.verify(), minScore %p: not verified', async (minScore) => {
+  body = JSON.stringify({ ...GOOD, trust_score: 5 });
+  expect(await AgentTrust.verify(DID, { apiBase, minScore: minScore as number }))
+    .toMatchObject({ verified: false, reason: expect.stringMatching(/minScore/) });
 });
 
 test('an unusable answer is not kept', async () => {

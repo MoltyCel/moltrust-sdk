@@ -1,4 +1,4 @@
-import { isRevoked, readScoreAnswer, revocationInfo, type TrustScoreResponse } from './client';
+import { checkMinScore, isRevoked, readScoreAnswer, revocationInfo, type TrustScoreResponse } from './client';
 import { verify as expressMiddleware } from './middleware';
 import { honoVerify } from './hono';
 import type {
@@ -48,6 +48,7 @@ export class AgentTrust {
     } = options;
 
     try {
+      checkMinScore(minScore);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeout);
 

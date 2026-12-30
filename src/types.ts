@@ -43,7 +43,7 @@ export interface StandaloneVerifyOptions {
 
 /** Options for middleware (Express/Hono) */
 export interface VerifyOptions {
-  minScore?: number;           // minimum trust score (0-100), default: 0
+  minScore?: number;           // minimum trust score, a number from 0 to 100, default: 0 (no minimum)
   blockFlags?: string[];       // flags that trigger 403
   requireAAE?: boolean;        // require AAE in credential, default: false
   evaluateAction?: string;     // URI of action to evaluate against AAE

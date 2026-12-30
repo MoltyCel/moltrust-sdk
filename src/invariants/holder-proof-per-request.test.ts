@@ -5,6 +5,7 @@
 import { generateKeyPairSync } from 'crypto';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
+import { LIMITS } from '../holder-proof';
 import {
   startStub, envelope, jws, claims, agentDidDocument, signedHeaders, runExpress, runHono, ACTION,
   type Outcome, type Stub, type Target,
@@ -147,6 +148,8 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
   test('only the key in force counts, and a retired one for at most a minute', async () => {
     const next = generateKeyPairSync('ed25519');
     const here = shop();
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
     const withNew = () => ({
       ...copied(), ...signedHeaders(next.privateKey, DID, { authority: SHOP }, { params: { keyid: DID + '#key-2' } }),
     });
@@ -154,6 +157,10 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     expect(await here(withNew())).toEqual(refused('no_such_key'));
 
     stub.agents[DID] = agentDidDocument(DID, [agent.publicKey, next.publicKey]);
+    // The DID document was read a moment ago and is not read again within 10 seconds.
+    clock.mockReturnValue(start + 9_999);
+    expect(await here(withNew())).toEqual(refused('no_such_key'));
+    clock.mockReturnValue(start + 10_000);
     expect((await here(withNew())).next).toBe(true);
     expect(await here(own())).toEqual(refused('no_such_key'));
 
@@ -162,13 +169,11 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     const other = shop();
     expect((await other(own())).next).toBe(true);
     stub.agents[DID] = agentDidDocument(DID, [agent.publicKey, next.publicKey]);
-    const later = Date.now() + 60_001;
-    jest.spyOn(Date, 'now').mockReturnValue(later);
+    clock.mockReturnValue(start + 10_000 + 60_000);
     expect(await other(own())).toEqual(refused('no_such_key'));
   });
 
   test('a DID without a usable key is refused', async () => {
-    const here = shop();
     const doc = agentDidDocument(DID, [agent.publicKey]);
     for (const answer of [
       404, 400,
@@ -180,8 +185,76 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
       { ...doc, verificationMethod: [{ ...doc.verificationMethod[0], publicKeyHex: 'aa' }] },
     ]) {
       stub.agents[DID] = answer;
-      expect(await here(own())).toEqual(refused('no_such_key'));
+      // A new middleware each time, because the keys are kept.
+      expect(await shop()(own())).toEqual(refused('no_such_key'));
     }
+  });
+
+  test('requests of one agent that arrive together read its DID document once', async () => {
+    const here = shop();
+    const out = await Promise.all(Array.from({ length: 31 }, () => here(own())));
+    expect(out.filter((o) => o.next)).toHaveLength(31);
+    expect(stub.resolved).toEqual([DID]);
+  });
+
+  test('a failed lookup is not kept, and refuses all requests that waited for it', async () => {
+    const here = shop();
+    stub.agents[DID] = 500;
+    const out = await Promise.all([here(own()), here(own())]);
+    expect(out).toEqual([expect.objectContaining({ status: 503 }), expect.objectContaining({ status: 503 })]);
+    stub.agents[DID] = agentDidDocument(DID, [agent.publicKey]);
+    expect((await here(own())).next).toBe(true);
+  });
+
+  test('unknown key IDs and unknown DIDs do not cause a lookup per request', async () => {
+    const here = shop();
+    for (let i = 0; i < 40; i++) {
+      expect(await here(own({}, { params: { keyid: `${DID}#key-${100 + i}` } }))).toEqual(refused('no_such_key'));
+    }
+    expect(stub.resolved).toEqual([DID]);
+    expect((await here(own())).next).toBe(true);
+
+    stub.agents[DID] = 404;
+    stub.resolved.length = 0;
+    const other = shop();
+    for (let i = 0; i < 40; i++) expect(await other(own())).toEqual(refused('no_such_key'));
+    expect(stub.resolved).toEqual([DID]);
+  });
+
+  test('used nonces: an agent above its share is refused with 503, the others are not', async () => {
+    jest.replaceProperty(LIMITS, 'noncesPerDid', 3);
+    const here = shop({ evaluateAction: undefined });
+    const other = () => ({ 'x-agent-did': THIEF, ...signedHeaders(thief.privateKey, THIEF, { authority: SHOP }) });
+    const start = Math.floor(Date.now() / 1000) * 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+    const first = own();
+    for (const headers of [first, own(), own()]) expect((await here(headers)).next).toBe(true);
+    expect(await here(own())).toMatchObject({ next: false, status: 503, body: { error: 'agent_verification_unavailable' } });
+    // Nothing is forgotten to make room.
+    expect(await here(first)).toEqual(refused('proof_already_used'));
+    expect((await here(other())).next).toBe(true);
+    // The share is free again once the signatures have expired.
+    clock.mockReturnValue(start + 91_000);
+    for (let i = 0; i < 3; i++) expect((await here(own())).next).toBe(true);
+    expect(await here(own())).toMatchObject({ next: false, status: 503 });
+  });
+
+  test('used nonces: a full memory refuses with 503 and forgets nothing', async () => {
+    jest.replaceProperty(LIMITS, 'nonces', 2);
+    const here = shop({ evaluateAction: undefined });
+    const first = own();
+    expect((await here(first)).next).toBe(true);
+    expect((await here({ 'x-agent-did': THIEF, ...signedHeaders(thief.privateKey, THIEF, { authority: SHOP }) })).next).toBe(true);
+    expect(await here(own())).toMatchObject({ next: false, status: 503 });
+    expect(await here(first)).toEqual(refused('proof_already_used'));
+  });
+
+  test('keys: above the limit the oldest go first', async () => {
+    jest.replaceProperty(LIMITS, 'dids', 1);
+    const here = shop({ evaluateAction: undefined });
+    const other = () => ({ 'x-agent-did': THIEF, ...signedHeaders(thief.privateKey, THIEF, { authority: SHOP }) });
+    for (const headers of [own(), other(), other(), own()]) expect((await here(headers)).next).toBe(true);
+    expect(stub.resolved).toEqual([DID, THIEF, DID]);
   });
 
   test('anything but the one signature form is refused', async () => {
@@ -257,4 +330,8 @@ test('the configured host is compared as RFC 9421 normalises it', async () => {
     const headers = { 'x-agent-did': DID, ...signedHeaders(agent.privateKey, DID, { authority: signed }) };
     expect((await runExpress(mw, headers)).next).toBe(true);
   }
+});
+
+test('the limits that docs and changelog name', () => {
+  expect(LIMITS).toEqual({ nonces: 100_000, noncesPerDid: 10_000, dids: 1_000 });
 });
