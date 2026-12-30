@@ -15,16 +15,16 @@ Version headings without a package name refer to the Python package `moltrust`
   middleware. The agent signs each request with the key of its DID, over method, host, path and
   query. The format is a narrow profile of HTTP Message Signatures (RFC 9421), not the whole
   RFC: other signatures that are valid under it are refused. The signature is accepted for this
-  host only, for 60 seconds, and once. Without it the middleware answers 403
-  `agent_proof_required` with a `reason`, or 503 when the key cannot be looked up. Without the
-  option `X-Agent-DID` remains a claim: a copied DID and credential get through.
+  host only, for 60 seconds, and once per middleware (see Notes). Without it the middleware
+  answers 403 `agent_proof_required` with a `reason`, or 503 when the key cannot be looked up.
+  Without the option `X-Agent-DID` remains a claim: a copied DID and credential get through.
 - `signRequest({ did, privateKey, method, url })` returns the headers an agent sends to such a
   service.
 
 ### Changed
-- The middleware keeps a trust score for 60 seconds per DID. A revocation takes effect after at
-  most 60 seconds. While the API answers 429 (more than 60 calls a minute from one IP address),
-  the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
+- The middleware keeps a trust score for 60 seconds per DID. The revocation of a DID takes
+  effect after at most 60 seconds. While the API answers 429 (more than 60 calls a minute from
+  one IP address), the last answer counts until it is 5 minutes old, and a revocation takes effect after at most
   5 minutes. While the API fails in any other way (no connection, HTTP 500), the middleware does
   not learn of a revocation. As before, it then answers 503 only if `minScore` above 0,
   `requireAAE`, `evaluateAction` or `requireHolderProof` is set, and otherwise passes the request on without
@@ -53,6 +53,10 @@ Version headings without a package name refer to the Python package `moltrust`
   `withheld: true`, and a list of flags. Anything else counts as a failed lookup.
   `AgentTrust.verify()` then returns `verified: false`. We know of no such answer from
   api.moltrust.ch.
+- For a withheld score `agentVerification.trustScore` was `null`, although its type is `number`.
+  It is now 0 with grade `N/A`, as in the result of `AgentTrust.verify()`. If the API leaves out
+  the grade, both report `F`; before, `agentVerification.grade` was missing. The type
+  `TrustScoreResponse` now says `trust_score: number | null`.
 - The lookup of a credential by its ID gives up after 10 seconds and refuses. It had no limit.
 - Requests that arrive together with a presented credential load the DID document of MolTrust
   once. Each of them used to load it.
@@ -88,6 +92,8 @@ Version headings without a package name refer to the Python package `moltrust`
 - `MolTrust.resolve()` and `AsyncMolTrust.resolve()` returned a DID document whose `id`
   differed from the requested DID. They now raise `ResolutionError("didNotResolved")`, as
   the two resolver classes have since 0.2.2.
+- The package now contains the marker file `py.typed`. Type checkers such as mypy ignored its
+  type hints without it.
 
 ## @moltrust/sdk [1.2.1] — 2026-12-28
 

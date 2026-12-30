@@ -53,3 +53,6 @@ Changelog = "https://github.com/MoltyCel/moltrust-sdk/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["moltrust*"]
+
+[tool.setuptools.package-data]
+moltrust = ["py.typed"]

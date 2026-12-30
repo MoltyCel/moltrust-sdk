@@ -91,10 +91,21 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     ['a score', GOOD, { trustScore: 85, flags: ['low_confidence'] }],
     ['the lowest score', { ...GOOD, trust_score: 0 }, { trustScore: 0 }],
     ['the highest score', { ...GOOD, trust_score: 100 }, { trustScore: 100 }],
-    ['a withheld score', { ...GOOD, trust_score: null, grade: 'N/A', withheld: true, flags: [] }, { withheld: true }],
+    ['a withheld score', { ...GOOD, trust_score: null, grade: 'N/A', withheld: true, flags: [] },
+      { trustScore: 0, grade: 'N/A', withheld: true }],
+    ['a withheld score with a number', { ...GOOD, withheld: true }, { trustScore: 0, grade: 'N/A', withheld: true }],
+    ['a withheld score without a grade', { ...without('grade'), trust_score: null, withheld: true }, { trustScore: 0, grade: 'N/A' }],
+    ['no grade', without('grade'), { trustScore: 85, grade: 'F' }],
+    ['grade null', { ...GOOD, grade: null }, { trustScore: 85, grade: 'F' }],
+    ['grade not a string', { ...GOOD, grade: 1 }, { trustScore: 85, grade: 'F' }],
   ])('usable: %s', async (_label, answer, verification) => {
     body = JSON.stringify(answer);
-    expect(await ask()).toMatchObject({ next: true, verification: { did: DID, verified: true, ...verification } });
+    const outcome = await ask();
+    expect(outcome).toMatchObject({ next: true, verification: { did: DID, verified: true, ...verification } });
+    // AgentTrust.verify() reads the same answer in the same way.
+    const { trustScore, grade, flags, withheld } = await AgentTrust.verify(DID, { apiBase });
+    expect(outcome.verification).toMatchObject({ trustScore, grade, flags });
+    expect(outcome.verification.withheld).toBe(withheld);
   });
 
   test.each(NO_MINIMUM)('minScore %p does not start', (minScore) => {

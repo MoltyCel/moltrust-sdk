@@ -1,4 +1,4 @@
-import { checkMinScore, isRevoked, readScoreAnswer, revocationInfo, type TrustScoreResponse } from './client';
+import { checkMinScore, isRevoked, readScoreAnswer, reportedScore, revocationInfo, type TrustScoreResponse } from './client';
 import { verify as expressMiddleware } from './middleware';
 import { honoVerify } from './hono';
 import type {
@@ -64,8 +64,7 @@ export class AgentTrust {
         clearTimeout(timer);
       }
 
-      const score: number = data.trust_score ?? 0;
-      const grade: string = data.grade ?? 'F';
+      const { trustScore: score, grade } = reportedScore(data);
       const flags: string[] = data.flags ?? [];
 
       // Revoked DID: refused regardless of minScore and blockFlags
@@ -129,8 +128,8 @@ export class AgentTrust {
       return {
         verified: true,
         did,
-        trustScore: withheld ? 0 : score,
-        grade: withheld ? 'N/A' : grade,
+        trustScore: score,
+        grade,
         flags,
         ...(withheld ? { withheld: true } : {}),
         checkedAt: new Date().toISOString(),
