@@ -79,8 +79,10 @@ The lines are joined with a line feed, without one at the end. `@query` is the q
 question mark, and a lone `?` when there is none.
 
 - One signature. The four components, in any order, and no others.
-- `created`, `nonce` (8 to 128 printable characters), `keyid` and `alg` are required.
-  `expires` and `tag` are allowed, nothing else is.
+- `created`, `nonce`, `keyid` and `alg` are required. `expires` and `tag` are allowed, nothing
+  else is.
+- `created` is at most 60 seconds old, and at most 30 seconds ahead of the clock of the service.
+- `nonce` is 8 to 128 printable ASCII characters without space, `"` and `\`.
 - `keyid` is the entry under `authentication` in the DID document,
   `GET https://api.moltrust.ch/identity/resolve/<did>`.
 
@@ -88,7 +90,9 @@ question mark, and a lone `?` when there is none.
 
 1. The host comes from the configuration, never from the request. A shop that compared with
    the `Host` header would accept a proof made for another shop together with that shop's name.
-   A missing or malformed `authority` throws when the middleware is created.
+   A missing or malformed `authority` throws when the middleware is created. It is read as the
+   host of an `https` URL, so port 443 can be named or left out. For plain `http`, leave out port
+   80: with `shop.example:80` every proof is refused. Plain `http` on port 443 is not supported.
 2. Only the key under `authentication` counts. A key retired by a rotation is refused, at the
    latest 60 seconds after the rotation, because keys are kept that long. A new key can be
    refused with `no_such_key` for up to 10 seconds, see rule 7.
@@ -115,8 +119,8 @@ question mark, and a lone `?` when there is none.
 
 - The request body is not covered, the middleware does not see it. Whoever can change the
   request on its way can change the body.
-- Used nonces are kept in memory. With several processes the same request can get through once
-  in each of them within its 60 seconds.
+- Used nonces are kept in memory. With several processes the same signature can get through once
+  in each of them within its 60 seconds, also with another body.
 - A proxy that rewrites the path or the query breaks the signature. Such a request is refused.
 - The middleware reads the DID document over TLS from `apiBase` and trusts the answer.
 - The API answers 30 lookups of a DID document a minute per IP address. The middleware keeps

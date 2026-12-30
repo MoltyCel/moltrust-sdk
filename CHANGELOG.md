@@ -64,7 +64,8 @@ Version headings without a package name refer to the Python package `moltrust`
 ### Notes
 - `requireHolderProof` does not cover the request body, and `verified: true` says nothing about
   it. Used signatures are remembered in memory: with several processes, for example behind a load
-  balancer, the same request can get through once in each of them within its 60 seconds.
+  balancer, the same signature can get through once in each of them within its 60 seconds, also
+  with another body.
 - A middleware remembers at most 100,000 used signatures, of which 10,000 per DID, each for 91
   seconds. Above that it answers 503. One agent can send about 110 requests a second.
 - A request that names no DID passes as before, without `agentVerification`.
