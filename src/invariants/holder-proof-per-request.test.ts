@@ -6,6 +6,7 @@ import { generateKeyPairSync } from 'crypto';
 import { verify as expressVerify } from '../middleware';
 import { honoVerify } from '../hono';
 import { LIMITS } from '../holder-proof';
+import { signRequest } from '../sign-request';
 import {
   startStub, envelope, jws, claims, agentDidDocument, signedHeaders, runExpress, runHono, ACTION,
   type Outcome, type Stub, type Target,
@@ -30,6 +31,8 @@ afterEach(() => jest.restoreAllMocks());
 
 const CREDENTIALS = { id: '4711', jws: jws(claims('BuyerAgentCredential', DID, envelope(DID, [ACTION]))) };
 const copied = (credential = CREDENTIALS.id) => ({ 'x-agent-did': DID, 'x-agent-credential': credential });
+
+const lowerCase = (headers: object) => Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
 
 const ADAPTERS: Array<[string, (o: any) => any, typeof runExpress]> = [
   ['express', expressVerify, runExpress],
@@ -313,6 +316,22 @@ describe.each(ADAPTERS)('%s', (_name, make, run) => {
     expect(plain.next).toBe(true);
     expect(await open({ ...copied(), 'signature-input': 'x', signature: 'y' })).toEqual(plain);
     expect(stub.resolved).toEqual([]);
+  });
+
+  // Rule 1. The last two are the configurations the documentation rules out: they refuse.
+  test.each([
+    ['b.example', 'https://b.example/buy', true],
+    ['b.example:443', 'https://b.example:443/buy', true],
+    ['b.example', 'http://b.example/buy', true],
+    ['b.example', 'http://b.example:80/buy', true],
+    ['b.example:8080', 'http://b.example:8080/buy', true],
+    ['b.example:80', 'http://b.example:80/buy', false],
+    ['b.example:443', 'http://b.example:443/buy', false],
+  ])('authority %s, request to %s: accepted %s', async (authority, url, accepted) => {
+    const privateKey = Buffer.from(agent.privateKey.export({ format: 'jwk' }).d!, 'base64url').toString('hex');
+    const headers = { ...copied(), ...lowerCase(await signRequest({ did: DID, privateKey, method: 'GET', url })) };
+    const out = await shop({ requireHolderProof: { authority } })(headers, { method: 'GET', url: '/buy' });
+    expect(out).toEqual(accepted ? expect.objectContaining({ next: true }) : refused('invalid_signature'));
   });
 
   test('the option without a host does not start', () => {

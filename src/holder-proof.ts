@@ -34,7 +34,11 @@ const SIGNATURE = /^([a-z][a-z0-9_-]*)=:([A-Za-z0-9+/]{86}==):$/;
 const NONCE = /^[\x21-\x7e]{8,128}$/;
 
 export interface HolderProofOptions {
-  /** Host, with the port unless it is the default one, under which agents call this service. */
+  /**
+   * Host under which agents call this service, read as in an https URL: 'shop.example', or
+   * 'shop.example:8443' if the port is not 443. For plain http, as in a local test, leave out
+   * port 80. Plain http on port 443 is not supported.
+   */
   authority: string;
 }
 

@@ -185,6 +185,9 @@ const proof = await signRequest({ did, privateKey, method: 'POST', url });
 await fetch(url, { method: 'POST', headers: proof });
 ```
 
+`authority` is the host as in an `https` URL, with the port if it is not 443. For plain `http`,
+leave out port 80.
+
 In Python: `sign_request` from `moltrust`, installed with `pip install "moltrust[holder-proof]"`.
 
 What the proof does not cover:
@@ -193,8 +196,8 @@ What the proof does not cover:
   nothing about the body: whoever can change the request on its way can change the body.
 - **Several processes.** A signature is good for 60 seconds, and once per middleware. Used ones are
   remembered in memory, so behind a load balancer, with several workers or regions, the same
-  request can get through once in each process. If an action must not run twice, check that in
-  your handler, for example with an order number.
+  signature can get through once in each process, also with another body. If an action must not
+  run twice, check that in your handler, for example with an order number.
 
 The service accepts one narrow form of HTTP Message Signatures (RFC 9421) and refuses other
 signatures that are valid under the RFC. A client that does not use `signRequest` or `sign_request`
