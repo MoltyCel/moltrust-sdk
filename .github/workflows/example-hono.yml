@@ -1,0 +1,33 @@
+# Runs examples/hono with the packages from npm, as a reader would. Weekly as well, because a
+# new release of hono or @moltrust/sdk can break the example without a commit here.
+name: Example Hono
+
+on:
+  push:
+    branches: [main]
+    paths: &paths [examples/hono/**, .github/workflows/example-hono.yml]
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: examples/hono
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Without the lockfile, so that the newest matching versions are tested.
+      - run: rm -f package-lock.json && npm install --no-audit --no-fund
+      - run: npm run demo
+      - run: npm test
