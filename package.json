@@ -1,7 +1,7 @@
 {
   "name": "@moltrust/sdk",
-  "version": "1.3.0",
-  "description": "MolTrust Agent Verification — verify AI agents in 3 lines of code",
+  "version": "1.3.1",
+  "description": "Verify AI agents calling your API: Express and Hono middleware that checks the agent's DID, trust score, revocation and signed request",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -37,14 +37,22 @@
   },
   "license": "MIT",
   "keywords": [
-    "moltrust",
-    "agent",
-    "verification",
-    "middleware",
-    "express",
-    "hono",
+    "agent-verification",
+    "verify-agent",
+    "ai-agent",
+    "ai-agents",
+    "agent-identity",
+    "agent-trust",
+    "trust-score",
+    "did",
+    "did-verification",
     "w3c-did",
-    "verifiable-credentials"
+    "verifiable-credentials",
+    "express",
+    "express-middleware",
+    "hono",
+    "middleware",
+    "moltrust"
   ],
   "devDependencies": {
     "@types/express": "^5.0.6",

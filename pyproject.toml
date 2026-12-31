@@ -4,18 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moltrust"
-version = "0.3.0"
-description = "MolTrust SDK — DID resolver and trust layer for the agent economy"
-readme = "README.md"
+version = "0.3.1"
+description = "Look up and verify AI agent identities (DIDs) and their keys before you trust them; sign your agent's requests"
+readme = "README-python.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 authors = [
     {name = "CryptoKRI GmbH", email = "kersten.kroehl@cryptokri.ch"},
 ]
 keywords = [
-    "ai", "agents", "trust", "identity",
-    "did", "did-resolver", "verifiable-credentials",
-    "w3c", "reputation",
+    "ai-agents",
+    "agent-identity",
+    "agent-verification",
+    "agent-trust",
+    "did",
+    "did-resolver",
+    "w3c-did",
+    "verifiable-credentials",
+    "reputation",
+    "moltrust",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
