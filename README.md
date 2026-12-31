@@ -26,7 +26,9 @@ const server = app.listen(0, async () => {
 });
 ```
 
-A call that claims an identity without signing is refused with 403 `agent_proof_required`. A call without an agent header passes, because the middleware only judges requests that name an agent. Keep your normal authentication on the route. `authority` is the host name agents call. An agent signs its requests with `signRequest()` from this package. For Hono use `honoVerify()` with the same options.
+A call that claims an identity without signing is refused with 403 `agent_proof_required`. A call without an agent header passes, because the middleware only judges requests that name an agent. Keep your normal authentication on the route. `authority` is the host name agents call, with the port if it is not 443. An agent signs its requests with `signRequest()` from this package. For Hono use `honoVerify()` with the same options.
+
+Without `requireHolderProof` the DID in the header is only a claim. The signature covers method, host, path and query, not the request body. Each middleware remembers used signatures in its own memory, so with several processes the same request can pass once in each.
 
 ## API
 
@@ -39,6 +41,6 @@ A call that claims an identity without signing is refused with 403 `agent_proof_
 | `AgentTrust.register({ displayName, apiKey })` | register an agent |
 | `fetchTrustScore(did)` | the raw score answer of the registry |
 
-Options of the middleware: `minScore`, `blockFlags`, `requireHolderProof`, `requireAAE`, `evaluateAction`, `evaluateAmount`, `evaluateJurisdiction`, `issuerDidUrl`, `apiBase`. A revoked DID is refused whatever the options say. If the registry cannot be reached and a score, an envelope or a proof is required, the answer is 503.
+Options of the middleware: `minScore`, `blockFlags`, `requireHolderProof`, `requireAAE`, `evaluateAction`, `evaluateAmount`, `evaluateJurisdiction`, `issuerDidUrl`, `apiBase`. A DID the registry reports as revoked is refused whatever the options say. If the registry cannot be reached and a score, an envelope or a proof is required, the answer is 503.
 
 Results, revocation, the signed request and its limits: [TypeScript reference](https://github.com/MoltyCel/moltrust-sdk/blob/main/docs/typescript.md).
