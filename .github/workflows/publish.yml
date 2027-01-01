@@ -1,49 +1,159 @@
-name: Publish to PyPI
+name: pypi publish moltrust
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run
+  && format('Publish moltrust {0} from commit {1}', inputs.version, inputs.commit)
+  || 'Dry run moltrust' }}
+
+# Publishes moltrust to PyPI through Trusted Publishing (OIDC). No token is
+# stored anywhere: PyPI trusts this file in this repository, in the environment
+# pypi-publish, and nothing else.
+#
+# Started on main with version and commit. The release-check action refuses
+# unless the commit is on main and holds that version, the version is new, and
+# the environment asks Lars. Then the run waits for him: its title names
+# package, version and commit, and he approves it once in the GitHub app.
+# After that it publishes, sets the tag v<version>, and installs the
+# package from the registry.
+#
+#   gh workflow run publish.yml --ref main -f version=<x.y.z> \
+#     -f commit=<40-hex> -f dry_run=false
+#
+# Without dry_run=false, and on a pull request, it builds and tests only.
+# A tag publishes nothing.
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, as in the package file
+        type: string
+        required: false
+      commit:
+        description: Full SHA of the approved commit on main
+        type: string
+        required: false
+      dry_run:
+        description: "true = build and test only. false = publish."
+        type: boolean
+        required: false
+        default: true
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build distributions
+  check:
+    name: checks and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # the rules of the environment
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
+      tag: ${{ steps.release.outputs.tag }}
+      publish: ${{ steps.release.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install build tools
+      - name: package, version, commit, approval
+        id: release
+        uses: MoltyCel/moltrust-api/.github/actions/release-check@8575e0cdc24136f6c21c34157a322b216eef51ee
+        with:
+          package: "moltrust"
+          registry: pypi
+          path: .
+          tag-prefix: v
+          version: ${{ inputs.version }}
+          commit: ${{ inputs.commit }}
+          environment: pypi-publish
+          dry-run: ${{ inputs.dry_run }}
+
+      - name: no tool signature in the README
+        # A signature in a published README cannot be removed afterwards.
         run: |
-          python -m pip install --upgrade pip
-          pip install build
+          if grep -niE "generated with|claude code|co-authored-by" "./README.md"; then
+            echo "::error::README carries a tool signature"; exit 1
+          fi
 
-      - name: Build sdist + wheel
-        run: python -m build
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
 
-      - name: Show artifacts
-        run: ls -la dist/
+      - name: build, check, test
+        # The publish job uploads dist/. It builds nothing itself, so no
+        # dependency runs next to the token that may publish.
+        run: |
+          python -m pip install -q build twine
+          python -m build -o dist "."
+          twine check --strict dist/*
+          pip install -q pytest pytest-asyncio "cryptography>=41" dist/*.whl
+          pytest -q tests/test_resolver.py tests/test_models.py tests/test_holder_proof.py -m "not live"
+          # pyproject.toml says Typing :: Typed; type checkers believe only the marker file.
+          python -m zipfile -l dist/*.whl | grep -F moltrust/py.typed
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
-          path: dist/
+          path: dist
+          if-no-files-found: error
 
   publish:
-    name: Publish to PyPI (Trusted Publishing)
-    needs: build
+    name: publish (trusted publishing)
+    needs: check
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi-publish
     permissions:
+      contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist
-          path: dist/
+          path: dist
 
-      - name: Publish package distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1, v1.14.3
+
+  tag:
+    name: set the tag
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: MoltyCel/moltrust-api/.github/actions/release-check@8575e0cdc24136f6c21c34157a322b216eef51ee
+        with:
+          mode: tag
+          package: "moltrust"
+          version: ${{ needs.check.outputs.version }}
+          commit: ${{ needs.check.outputs.commit }}
+          tag: ${{ needs.check.outputs.tag }}
+
+  verify:
+    name: install from the registry, provenance
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - uses: MoltyCel/moltrust-api/.github/actions/release-verify@8575e0cdc24136f6c21c34157a322b216eef51ee
+        with:
+          registry: pypi
+          name: "moltrust"
+          version: ${{ needs.check.outputs.version }}
+          entry: "moltrust"
