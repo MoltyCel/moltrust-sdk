@@ -67,7 +67,7 @@ jobs:
 
       - name: package, version, commit, approval
         id: release
-        uses: MoltyCel/moltrust-api/.github/actions/release-check@fdaa356e0a4a6420ee4dabe4977dae9716f89e0e
+        uses: MoltyCel/moltrust-api/.github/actions/release-check@8575e0cdc24136f6c21c34157a322b216eef51ee
         with:
           package: "@moltrust/sdk"
           registry: npm
@@ -177,7 +177,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: MoltyCel/moltrust-api/.github/actions/release-check@fdaa356e0a4a6420ee4dabe4977dae9716f89e0e
+      - uses: MoltyCel/moltrust-api/.github/actions/release-check@8575e0cdc24136f6c21c34157a322b216eef51ee
         with:
           mode: tag
           package: "@moltrust/sdk"
@@ -195,7 +195,7 @@ jobs:
         with:
           node-version: "24"
 
-      - uses: MoltyCel/moltrust-api/.github/actions/release-verify@fdaa356e0a4a6420ee4dabe4977dae9716f89e0e
+      - uses: MoltyCel/moltrust-api/.github/actions/release-verify@8575e0cdc24136f6c21c34157a322b216eef51ee
         with:
           registry: npm
           name: "@moltrust/sdk"
