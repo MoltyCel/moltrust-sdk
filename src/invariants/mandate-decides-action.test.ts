@@ -4,7 +4,8 @@
 // minScore, requireAAE, evaluateAction and trust-score availability, a request that
 // reaches the handler satisfies:
 //   a. evaluateAction set  => verification present, verified true, aaeEvaluation.allowed
-//                             true, and aae usable (see below);
+//                             true, no step-up or human approval pending, and aae usable
+//                             (see below);
 //   b. requireAAE set      => verification present and aae usable;
 //   c. aae attached at all => usable.
 // Usable: aae.validity.holderBinding equals the request DID and
@@ -79,6 +80,7 @@ function violations(out: Outcome, opts: { requireAAE: boolean; evaluateAction?: 
     else {
       if (v.verified !== true) found.push('a: verified is not true');
       if (!v.aaeEvaluation || v.aaeEvaluation.allowed !== true) found.push('a: no allowed aaeEvaluation');
+      if (v.aaeEvaluation?.requiresStepUp || v.aaeEvaluation?.requiresHumanApproval) found.push('a: approval still pending');
       if (!usable(v)) found.push('a: envelope not bound to the DID or not active');
     }
   }
@@ -128,6 +130,52 @@ test('rule 1: no request reaches the handler without the mandate deciding', asyn
   );
   // 800 requests one after another; on a busy machine that exceeds the 5 s default.
 }, 60_000);
+
+const ADAPTERS: Array<[string, (o: any) => any, typeof runExpress]> = [
+  ['express', expressVerify, runExpress],
+  ['hono', honoVerify, runHono],
+];
+
+describe.each(ADAPTERS)('rule 6, %s: only an amount the agent may spend on its own reaches the handler', (_name, make, run) => {
+  // The limits of envelope(): 100 autonomous, 1000 stepUpThreshold, 100000 approval.
+  const STEP_UP = 'step_up_required';
+  const HUMAN = 'human_approval_required';
+  const obliged = envelope(DID, [ACTION]) as any;
+  obliged.constraints.obligations = { requireHumanApprovalAbove: 60 };
+
+  beforeAll(() => { stub.creds['cred-obliged'] = { status: 200, body: { authorizationEnvelope: obliged } }; });
+
+  test.each<[string, number, string | undefined]>([
+    ['cred-ok', 0, undefined],
+    ['cred-ok', 100, undefined],
+    ['cred-ok', 100.01, STEP_UP],
+    ['cred-ok', 1000, STEP_UP],
+    ['cred-ok', 1001, STEP_UP],
+    ['cred-ok', 100000, STEP_UP],
+    ['cred-ok', 100001, HUMAN],
+    ['cred-obliged', 60, undefined],
+    ['cred-obliged', 61, HUMAN],
+    ['jws-ok', 100, undefined],
+    ['jws-ok', 101, STEP_UP],
+    ['jws-ok', 100001, HUMAN],
+  ])('%s, amount %d -> %s', async (cred, evaluateAmount, reason) => {
+    const mw = make({ apiBase: stub.apiBase, issuerDidUrl: stub.issuerDidUrl, requireAAE: true, evaluateAction: ACTION, evaluateAmount });
+    const out = await run(mw, { 'x-agent-did': DID, 'x-agent-credential': PRESENTED[cred] ?? cred });
+    if (reason) expect(out).toEqual({ next: false, status: 403, body: { error: 'agent_approval_required', did: DID, reason } });
+    else expect(out).toMatchObject({ next: true, verification: { verified: true, aaeEvaluation: { reason: 'permitted' } } });
+  });
+
+  test.each([NaN, Infinity, -1, '25', null])('evaluateAmount %p throws when the middleware is created', (evaluateAmount) => {
+    expect(() => make({ evaluateAction: ACTION, evaluateAmount })).toThrow('evaluateAmount');
+  });
+});
+
+test('rule 6: every version of @moltrust/aae in range starts step-up above autonomousThreshold', () => {
+  // 1.0.0 and 1.1.0 call an amount up to stepUpThreshold "permitted".
+  const { dependencies } = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+  const [, major, minor, patch] = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(dependencies['@moltrust/aae'])!.map(Number);
+  expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(1_001_001);
+});
 
 test('an API that never answers the lookup refuses after 10 seconds', async () => {
   const silent = http.createServer(() => {});
