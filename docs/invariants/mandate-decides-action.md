@@ -9,7 +9,8 @@ When an integrator configures `evaluateAction` or `requireAAE` on the Express or
 middleware, a request reaches the handler only if an Agent Authorization Envelope was
 found whose `validity.holderBinding` equals the request DID and whose validity window
 holds (`issuedAt <= now < expiresAt`), and, with `evaluateAction`, `evaluate()` allowed
-the action. Every other outcome refuses: no `X-Agent-Credential`, a failed or unknown
+the action without asking for step-up or human approval. Every other outcome refuses: an
+amount that needs an approval, no `X-Agent-Credential`, a failed or unknown
 lookup, an answer without an envelope, a malformed envelope, an envelope of another
 holder, an expired or not yet valid envelope, a failed trust-score lookup. `minScore`
 does not change this.
@@ -56,7 +57,17 @@ and inside its validity window, also when neither option is set.
 | `AuthorizedResellerCredential` | `POST /salesguard/reseller/authorize` | named by the caller | no |
 | `AgentTrustCredential` | `POST /api/credential/issue` | named by the caller | no |
 
-The subject column follows moltguard `docs/invariants/holder-binding-before-signing.md`:
+6. Amounts. With `evaluateAction` and `evaluateAmount` a request passes only up to
+   `limits.autonomousThreshold` and `obligations.requireHumanApprovalAbove` of the envelope.
+   Above that `evaluate()` answers `allowed: true` together with `requiresStepUp` or
+   `requiresHumanApproval`, and the middleware answers 403 `agent_approval_required` with
+   reason `step_up_required` or `human_approval_required`. The middleware cannot learn that an
+   approval was given. An `evaluateAmount` that is not a finite number of 0 or more throws when
+   the middleware is created, because `NaN` compares false with every limit. The range of
+   `@moltrust/aae` starts at 1.1.1: earlier versions call an amount between
+   `autonomousThreshold` and `stepUpThreshold` permitted.
+
+The subject column of rule 5 follows moltguard `docs/invariants/holder-binding-before-signing.md`:
 "holder proof" is a route marked `binding` there. A new type needs a row here, and a "yes"
 only after its route is one of those.
 
@@ -93,6 +104,10 @@ so 1.1.4 still refused their holders. Rule 4 lets them through on the signature.
 reseller it names, and the reseller has no part in it. Read as the reseller's own mandate, it
 gave an agent an authorization it had never asked for (external report, 2026-12-28). Rule 5
 ties the list to who stands behind the subject.
+
+Up to 1.3.1 the middleware read only `allowed` of the evaluation. An amount above both limits of
+the envelope reached the handler as `verified: true` (external report, 2027-01-02). The test ran
+with one amount below every limit, so it did not show this; rule 6 runs the amounts around each.
 
 ## When this test fails
 
